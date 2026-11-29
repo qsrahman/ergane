@@ -229,6 +229,34 @@ def _summary(tool: Tool, arguments: str) -> tuple[str, str] | None:
     return json.dumps(brief, ensure_ascii=False), f" (+{added} -{removed})"
 
 
+def _in_full(arguments: str) -> str:
+    """A call's arguments to read in full: indented JSON, except that if a text in
+    them has several lines, such as a script in a command, each argument is a line of
+    its own and such a text is printed as its lines, indented under its name. In JSON
+    it would be one long string of `\\n`. A character that cannot be printed is shown
+    escaped, so that nothing is hidden."""
+    try:
+        parsed = json.loads(arguments)
+    except ValueError:
+        return " ".join(arguments.split())
+    if not isinstance(parsed, dict) or not any(
+        isinstance(value, str) and "\n" in value for value in parsed.values()
+    ):
+        return json.dumps(parsed, indent=2, ensure_ascii=False)
+    lines = []
+    for name, value in parsed.items():
+        if isinstance(value, str) and "\n" in value:
+            lines.append(f"{name}:")
+            for line in value.split("\n"):
+                shown = "".join(
+                    c if c.isprintable() or c == "\t" else repr(c)[1:-1] for c in line
+                )
+                lines.append(f"    {shown}")
+        else:
+            lines.append(f"{name}: {json.dumps(value, ensure_ascii=False)}")
+    return "\n".join(lines)
+
+
 class Console:
     """Terminal output that is safe to show and keeps its blocks apart.
 
@@ -510,11 +538,7 @@ class Console:
         can say what it would be (a diff, whose lines are coloured by what they do),
         otherwise the arguments in full."""
         if tool.preview is None:
-            try:
-                text = json.dumps(json.loads(arguments), indent=2, ensure_ascii=False)
-            except ValueError:
-                text = " ".join(arguments.split())
-            return [("", text + "\n")]
+            return [("", _in_full(arguments) + "\n")]
         try:
             text = tool.preview(arguments)
         except Exception as exc:  # noqa: BLE001

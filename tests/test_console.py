@@ -443,6 +443,23 @@ class TestConfirm:
         assert '{\n  "content"' in out
         assert "\x1b" not in out  # sanitized like everything else
 
+    def test_a_text_of_several_lines_is_shown_as_its_lines(self, monkeypatch, capsys):
+        answers = iter(["?", "n"])
+        monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
+        script = "python3 - <<'PY'\nif x:\n\tprint(\"a\\nb\")\r\x1b[2J\nPY"
+        arguments = json.dumps({"command": script, "timeout_s": 5})
+
+        Console().confirm(SAVE, arguments)
+
+        assert (
+            "command:\n"
+            "    python3 - <<'PY'\n"
+            "    if x:\n"
+            '    \tprint("a\\nb")\\r\\x1b[2J\n'
+            "    PY\n"
+            "timeout_s: 5\n"
+        ) in capsys.readouterr().out
+
     def test_a_question_mark_works_whatever_was_shown(self, monkeypatch, capsys):
         answers = iter(["?", "n"])
         monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))

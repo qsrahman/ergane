@@ -14,6 +14,8 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ### Changed
 
+- "Show full arguments" prints a text of several lines, such as a script in a
+  command, as its lines; before, it was one string with `\n` in it.
 - `/context` shows the history's reasoning on a line of its own, since a server may not
   count it (Ollama does not count the reasoning of earlier turns).
 - An edit or write that cannot be made is no longer asked about: the model is told why.

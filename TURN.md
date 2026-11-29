@@ -218,7 +218,8 @@ invalid`, since the first looks like that of a call that ran.
   for it is summarized, see `Tool.brief` below). The permission question is cut the same
   way: it shows the arguments in full if they fit the terminal, otherwise with the middle
   of long values left out, and then offers to print everything and ask again (`?`: the
-  menu's fourth option, "Show full arguments", or `[y/N/a/?]` typed). `a` allows the
+  menu's fourth option, "Show full arguments", or `[y/N/a/?]` typed; a text of several
+  lines is printed as its lines). `a` allows the
   call and every later call to that tool until ergane ends (`Agent.always_allowed`, by
   tool name). At a terminal the question is a menu (`Console.choose`, which `Repl`
   supplies as `choose`, in `terminal.py`; Deny is first, so Enter denies); typed, anything but `y` and
