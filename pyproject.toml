@@ -1,6 +1,6 @@
 [project]
 name = "ergane"
-version = "0.3.0"
+version = "0.4.0"
 description = "Minimal terminal chat agent built on the OpenAI Responses API"
 readme = "README.md"
 license = "MIT"

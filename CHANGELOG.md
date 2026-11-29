@@ -12,6 +12,8 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
 ### Changed
 
 - "Show full arguments" prints a text of several lines, such as a script in a
@@ -177,7 +179,8 @@ The first release. ergane began on 2026-10-16 as `muagent`, and was renamed on 2
 ### Requirements
 - Python 3.14 or later; the `mcp` extra for MCP servers.
 
-[Unreleased]: https://github.com/qsrahman/ergane/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/qsrahman/ergane/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/qsrahman/ergane/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/qsrahman/ergane/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/qsrahman/ergane/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/qsrahman/ergane/compare/v0.1.0...v0.2.0
