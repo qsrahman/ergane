@@ -28,6 +28,8 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ### Fixed
 
+- `web_fetch` no longer asks about an address that is not `http://` or `https://`,
+  which it was bound to refuse after you allowed it.
 - The context total no longer drops too low, even below zero, after a turn with long
   reasoning, which made summarizing start late.
 - "Show the change" no longer says "No change" for a write that only changes line

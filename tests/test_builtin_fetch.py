@@ -459,11 +459,19 @@ class TestPagination:
 
 
 class TestWhatItRefuses:
-    def test_a_url_that_is_not_http(self, tool):
-        assert (
-            tool.call(json.dumps({"url": "file:///etc/passwd"}))
-            == "Error: FetchError: 'file:///etc/passwd' is not an http:// or https:// URL"
+    @pytest.mark.parametrize(
+        "url", ["file:///etc/passwd", "ftp://example.com/x", "https://", "notes.txt"]
+    )
+    def test_a_url_that_is_not_http_is_an_invalid_argument(self, tool, url):
+        # Found by the check, so that the user is never asked about such a call.
+        arguments = json.dumps({"url": url})
+        problem = tool.check(arguments)
+
+        assert problem == (
+            f"Invalid arguments: url: Value error, {url!r} is not an http:// or "
+            "https:// URL"
         )
+        assert tool.call(arguments) == problem
 
     @pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "[::1]", "2130706433"])
     def test_an_address_on_this_machine(self, site, host):
