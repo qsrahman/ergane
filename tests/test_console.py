@@ -1023,6 +1023,22 @@ class TestCallLines:
             shortened and len(line) <= 40 and "…" in line and line.startswith("path=a")
         )
 
+    @pytest.mark.parametrize("pretty", [False, True])
+    def test_a_path_stays_whole_when_cutting_longer_values_is_enough(self, pretty):
+        path = "src/audio/AudioOutput.cpp"
+        arguments = {"path": path, "old_text": "a" * 300, "new_text": "b" * 300}
+
+        line, shortened = _fit(json.dumps(arguments), 100, pretty=pretty)
+
+        assert shortened and len(line) <= 100 and path in line
+
+    def test_a_short_value_is_cut_when_the_line_cannot_fit_otherwise(self):
+        arguments = {"a": "a" * 40, "b": "b" * 40}
+
+        line, shortened = _fit(json.dumps(arguments), 60)
+
+        assert shortened and len(line) <= 60 and line.endswith('"}')
+
     def test_the_lines_of_calls_that_were_decided_are_pairs_too(self, capsys):
         console = Console()
         console.choose = lambda question, options: "y"

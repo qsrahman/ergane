@@ -109,21 +109,26 @@ def sanitize(text: str) -> str:
     return _UNSAFE.sub("", text)
 
 
-def _cut_strings(value: Any, cap: int) -> Any:
-    """The JSON value with every string longer than `cap` cut in the middle.
+# A string this short is the last to be cut to make a call's line fit: paths mostly are.
+_WHOLE = 48
+
+
+def _cut_strings(value: Any, cap: int, whole: int = 0) -> Any:
+    """The JSON value with every string longer than `cap`, and than `whole`, cut in
+    the middle to `cap` characters.
 
     Both ends are kept, because a long command can be harmless at the start and
     not at the end.
     """
     if isinstance(value, str):
-        if len(value) <= cap:
+        if len(value) <= max(cap, whole):
             return value
         head = (cap + 1) // 2
         return value[:head] + "…" + value[len(value) - (cap - head) :]
     if isinstance(value, list):
-        return [_cut_strings(item, cap) for item in value]
+        return [_cut_strings(item, cap, whole) for item in value]
     if isinstance(value, dict):
-        return {key: _cut_strings(item, cap) for key, item in value.items()}
+        return {key: _cut_strings(item, cap, whole) for key, item in value.items()}
     return value
 
 
@@ -174,8 +179,9 @@ def _fit(arguments: str, room: int, pretty: bool = False) -> tuple[str, bool]:
 
     The line is the JSON on one line, as it will be run (or, when `pretty`, `key=value`
     pairs, for a line that only reports a call). If that is too long, the long strings
-    are cut in the middle, the longest allowance that fits first; failing that, the
-    line is cut at its end.
+    are cut in the middle, the longest allowance that fits first. Strings up to
+    `_WHOLE` characters, such as the path of the file a call changes, stay whole
+    while cutting longer ones is enough. Failing all that, the line is cut at its end.
 
     Args:
         arguments: The model's arguments, as JSON text.
@@ -192,10 +198,11 @@ def _fit(arguments: str, room: int, pretty: bool = False) -> tuple[str, bool]:
     else:
         line = _render(parsed, pretty)
         if len(line) > room:
-            for cap in (64, 40, 24, 16, 8):
-                line = _render(_cut_strings(parsed, cap), pretty)
-                if len(line) <= room:
-                    return line, True
+            for whole in (_WHOLE, 0):
+                for cap in (64, 40, 24, 16, 8):
+                    line = _render(_cut_strings(parsed, cap, whole), pretty)
+                    if len(line) <= room:
+                        return line, True
     if len(line) <= room:
         return line, False
     return line[: room - 1] + "…", True

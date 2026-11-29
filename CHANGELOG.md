@@ -20,6 +20,8 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ### Fixed
 
+- A call's line that is too wide cuts the long values first, so the path of the file
+  in an edit's question is no longer shortened while its text can be.
 - `run_command` runs in the working directory when the model gives an empty `cwd`,
   instead of failing after you allowed the call.
 - The note on an unfinished or stopped turn says "1 model call", not "1 model calls".
