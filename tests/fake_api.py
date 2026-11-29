@@ -190,6 +190,17 @@ STREAM_FAILURES = {
 STREAM_FAILURE = re.compile(r"(event|failed|sdk)_(busy|overflow|bad)(_once)?")
 
 
+def cut_response(reason: str, arguments: str = '{"path": "no') -> tuple[str, dict]:
+    """A response stopped for `reason` while it was writing: reasoning, a call (by
+    default with arguments that are not whole), and reasoning that nothing follows."""
+    call = {**FUNCTION_CALL, "arguments": arguments, "status": "incomplete"}
+    return "response.incomplete", make_response(
+        "incomplete",
+        [REASONING_ITEM, call, {**REASONING_ITEM, "id": "rs_2"}],
+        incomplete_details={"reason": reason},
+    )
+
+
 def final_event(scenario: str, tool_output_sent: bool = False) -> tuple[str, dict]:
     """Return the terminal event type and response for a scenario."""
     if scenario == "tool_loop" or (scenario in TOOL_CALLS and not tool_output_sent):
@@ -248,7 +259,7 @@ class FakeResponsesHandler(BaseHTTPRequestHandler):
     replies with text), "tool_call_reasoning" (the same, with a reasoning item
     before each call), "tool_call_parallel" (two calls in one response), "tool_call_mixed" (a call to
     read_file, one to write_file, another to read_file),
-    "tool_loop" (calls a tool every time), "tool_loop_N" (calls a tool until N outputs are in the input, then replies with text), "http_error" (a 400 response), "usage" (a reply that carries a token count), "overflow_once" and "overflow" (a request refused as too long, the first time or
+    "tool_loop" (calls a tool every time), "rounds_X" (see do_POST: calls that are cut off or whole, letter by letter), "tool_loop_N" (calls a tool until N outputs are in the input, then replies with text), "http_error" (a 400 response), "usage" (a reply that carries a token count), "overflow_once" and "overflow" (a request refused as too long, the first time or
     every time), "status_N" (an error response with
     status N and an OpenAI-style body),
     "picture_error" (a refusal for pictures, whatever the request holds), "novision_X" (scenario X, but a request that carries a picture is refused, as
@@ -299,6 +310,29 @@ class FakeResponsesHandler(BaseHTTPRequestHandler):
                 item.get("type") == "function_call_output" for item in body["input"]
             )
             scenario = "tool_loop" if done < int(match[1]) else "hello"
+        if match := re.fullmatch(r"rounds_([CFOW]+)", scenario):
+            # One letter for each response, picked by the outputs the input holds:
+            # C a call cut off by the output limit, W the same with arguments that
+            # parse, F one cut off by a filter, O a whole call; then a reply.
+            outputs = [
+                i for i in body["input"] if i.get("type") == "function_call_output"
+            ]
+            step = match[1][len(outputs) : len(outputs) + 1]
+            if step == "W":
+                whole = FUNCTION_CALL["arguments"]
+                self.answer(body, *cut_response("max_output_tokens", whole))
+                return
+            if step in ("C", "F"):
+                reason = "max_output_tokens" if step == "C" else "content_filter"
+                self.answer(body, *cut_response(reason))
+                return
+            if step == "O":
+                call = {**FUNCTION_CALL, "call_id": f"call_{len(outputs)}"}
+                self.answer(
+                    body, "response.completed", make_response("completed", [call])
+                )
+                return
+            scenario = "hello"
         if scenario == "empty_once":
             seen = any(
                 earlier["input"] == body["input"]
@@ -385,12 +419,7 @@ class FakeResponsesHandler(BaseHTTPRequestHandler):
         )
 
         if not body.get("stream"):
-            data = json.dumps(response).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            self.answer(body, event_type, response)
             return
 
         self.send_response(200)
@@ -408,6 +437,21 @@ class FakeResponsesHandler(BaseHTTPRequestHandler):
             response,
             how_it_dies(scenario, attempt, tool_output_sent),
         )
+
+    def answer(self, body: dict, event_type: str, response: dict) -> None:
+        """Send a response that goes well, streamed or not as the request asks."""
+        streamed = body.get("stream")
+        data = b"" if streamed else json.dumps(response).encode()
+        self.send_response(200)
+        if streamed:
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.stream("", event_type, response, None)
+            return
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def reset(self) -> None:
         """Reset the connection (a TCP RST) instead of closing it."""

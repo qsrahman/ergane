@@ -14,6 +14,8 @@ change it:
   completed (tools may have had effects, and the model must know), a failure, Ctrl-C
   or a stop by the loop guard keeps the turn with a closing note. A failure in the first
   round saves nothing.
+- A reply cut off by the output limit never has its calls run: arguments that were cut
+  short can still parse.
 - A stream that breaks before any text is shown is sent again (`STREAM_RETRIES`, in
   `responses.py`): Ollama's cloud proxy lost a connection 100 s into a request and a turn
   of 25 rounds was thrown away. Tools run only after a complete response, so a retry
@@ -64,13 +66,29 @@ from ergane.prompts import (
     SYSTEM_PROMPT,
     SYSTEM_PROMPT_NO_TOOLS,
 )
-from ergane.responses import NO_TEXT, Responder, response_problem
+from ergane.responses import (
+    NO_TEXT,
+    Responder,
+    hit_output_limit,
+    response_problem,
+)
 from ergane.todos import TodoList
 from ergane.tools import Tool, ToolOutput
 
 # The reason in the note that closes a turn the user stopped.
 INTERRUPTED = "interrupted by the user"
 
+
+# How many replies in a row may be cut off in their tool calls and asked for again,
+# before the turn ends: a model that cannot make its call shorter would go on for ever.
+MAX_CUT_ROUNDS = 2
+
+# What a call in a reply that was cut off gets in place of its result.
+_CUT_CALL = (
+    "Error: this call was not run. The reply reached the output limit, so its "
+    "arguments may be incomplete. Make the call again with all of its arguments; if "
+    "they are long, do the work in several smaller calls."
+)
 
 # Calls to read-only tools that run at the same time, at most.
 MAX_PARALLEL_CALLS = 8
@@ -132,6 +150,34 @@ def _output_item(
     }
 
 
+def _cut_round(output: list[dict[str, Any]]) -> ResponseInputParam:
+    """The items of a response that the output limit cut off, with every call answered
+    by `_CUT_CALL`.
+
+    A call is sent back with empty arguments: the ones it has may not be JSON, which
+    a server can refuse. Reasoning that nothing follows is left out, since the API
+    refuses it.
+    """
+    while output and output[-1]["type"] == "reasoning":
+        output = output[:-1]
+    items = [
+        {**item, "arguments": "{}", "status": "completed"}
+        if item["type"] == "function_call"
+        else item
+        for item in output
+    ]
+    answers = [
+        {
+            "type": "function_call_output",
+            "call_id": item["call_id"],
+            "output": _CUT_CALL,
+        }
+        for item in items
+        if item["type"] == "function_call"
+    ]
+    return cast(ResponseInputParam, [*items, *answers])
+
+
 @dataclass(frozen=True)
 class _Callbacks:
     """Where a turn reports to: the callbacks `run_turn` was given, together, since
@@ -153,6 +199,7 @@ class _Turn:
     rounds: int = 0  # rounds that got a response and ran its tools
     refused: bool = False  # the server refused a request as too long, and we tried
     emptied: bool = False  # a response had nothing in it, and we asked again
+    cut: int = 0  # the rounds in a row whose reply was cut off in its calls
     steps: list[str] = field(default_factory=list)  # signatures of the tool steps
     loop_note: str = ""  # what the instructions say while the model repeats itself
 
@@ -230,6 +277,10 @@ class Agent:
         (closed with a note saying why). Ctrl-C during the first model call
         saves nothing.
 
+        A reply that reaches the output limit while it calls tools is not the end:
+        its calls are answered without being run, for the model to make them again,
+        up to `MAX_CUT_ROUNDS` times in a row.
+
         Args:
             prompt: The user's input prompt.
             on_text: Called with each piece of reply text as it arrives when
@@ -276,9 +327,11 @@ class Agent:
             response = self._ask(turn, io)
             problem = response_problem(response)
             calls = [item for item in response.output if item.type == "function_call"]
-            if problem or not calls:
+            cut = bool(calls) and hit_output_limit(response)
+            turn.cut = turn.cut + 1 if cut else 0
+            if not calls or (problem and not cut) or turn.cut > MAX_CUT_ROUNDS:
                 break
-            self._run_round(turn, response, calls, io)
+            self._run_round(turn, response, calls, io, cut=cut)
 
         # Keep the turn if it worked, or was cut off after text the user has already
         # seen. A turn whose first response has a problem is dropped: saving a prompt
@@ -369,9 +422,14 @@ class Agent:
         response: Response,
         calls: Sequence[ResponseFunctionToolCall],
         io: _Callbacks,
+        *,
+        cut: bool = False,
     ) -> None:
         """Add a response that calls tools to the turn, run the calls, and make sure
         the next request will fit.
+
+        The calls of a response that was `cut` off by the output limit are not run,
+        whatever their arguments look like: each is answered with a note.
 
         Raises:
             TurnError: If the turn is over the budget with nothing older to shorten.
@@ -381,14 +439,19 @@ class Agent:
         sent = len(turn.items)  # what the response answered
         listed = self.todos.revision
         try:
-            turn.items += cast(
-                ResponseInputParam,
-                [item.model_dump(exclude_none=True) for item in response.output],
-            )
-            self._run_tools(calls, turn.items, io)
-            if self.todos.revision != listed:
-                io.on_todos(self.todos.report())
-            self._watch_loop(turn, calls, io)
+            output = [item.model_dump(exclude_none=True) for item in response.output]
+            if cut:
+                io.on_notice(
+                    "The reply hit the output limit; its tool calls were not run"
+                )
+                turn.items += _cut_round(output)
+            else:
+                turn.items += cast(ResponseInputParam, output)
+                self._run_tools(calls, turn.items, io)
+                if self.todos.revision != listed:
+                    io.on_todos(self.todos.report())
+                # Not for a cut round: those look alike, and have a limit of their own.
+                self._watch_loop(turn, calls, io)
         except KeyboardInterrupt:
             # A call that was running, or had not run yet, has no output: say so, or
             # the API rejects the history. The call may have done part of its work,

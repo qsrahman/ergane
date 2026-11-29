@@ -27,6 +27,7 @@ line, because lines move. Everything is in [`src/ergane/`](src/ergane/).
                        ┌──────────────────────────────────┤   until the model answers
                        │  Responder.send    one request; the reply text streams to the screen
                        │  response_problem  failed, incomplete or empty? ──► stop and report it
+                       │                    (calls cut off by the output limit are answered, not run)
                        │  tool calls?       none ──► stop: this was the answer
                        │  _run_tools        one output per call (asks you first when it must)
                        │  loop guard        the same step again and again? ──► warn, then stop
@@ -286,7 +287,13 @@ After each round with tool calls the loop checks, in this order:
    estimate); real servers describe their tools at more length.
 
 The loop also ends, without those checks, on a response with a problem or with no
-tool calls (the answer).
+tool calls (the answer). One problem does not end it: a response `incomplete` for
+`max_output_tokens` that holds tool calls. None of them is run, since arguments that
+were cut short can still parse; `_cut_round` answers each with a note that says to make
+the call again, sends the calls back with `{}` for arguments and leaves out reasoning
+that nothing follows. The round counts and the budget is checked, but the loop guard is
+not (such rounds look alike); instead the third such response in a row
+(`MAX_CUT_ROUNDS` is 2) ends the turn as any incomplete one does.
 
 ## 7. Saving the turn (`Context.save_turn`)
 
@@ -326,6 +333,7 @@ of the earlier conversation is forgotten, and what the user allowed is not saved
 |-------------------------------------------------------|-------------------------|---------------------------------------------------------------|
 | the model answers                                     | yes, the whole turn     | the reply                                                     |
 | the reply is cut off after some text                  | yes, the partial reply  | the text, then `[Response incomplete: REASON]`                |
+| the output limit cuts off a reply that calls tools (twice in a row at most) | if a later try works, as usual | `[The reply hit the output limit; its tool calls were not run]`, and the turn goes on |
 | incomplete with no text, `failed`, other status       | no, unless a round already ran (see below) | the matching notice from §4                |
 | refused, or no text                                   | no, unless a round already ran | `[Refused: …]`, `[No text in response]`                |
 | the stream breaks before any text: tried again, twice at most | if a try works, as usual | `[… trying again (1 of 2)]`, then the reply |

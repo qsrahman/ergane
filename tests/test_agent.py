@@ -10,7 +10,7 @@ import pytest
 from openai import APIConnectionError, BadRequestError, OpenAI
 from openai.types.responses import Response, ResponseInputParam
 
-from ergane.agent import Agent
+from ergane.agent import MAX_CUT_ROUNDS, Agent
 from ergane.context import estimate_tokens
 from ergane.errors import TurnError, describe_error
 from ergane.loops import MAX_REPEATS, WARN_REPEATS
@@ -1887,3 +1887,96 @@ def test_a_restored_conversation_is_sent_with_the_next_prompt(make_agent, fake_s
         "answer 1",
         "next",
     ]
+
+
+@pytest.mark.parametrize("streaming", [True, False], ids=["stream", "no-stream"])
+class TestCutOffCalls:
+    """A reply that reaches the output limit while it calls tools."""
+
+    @staticmethod
+    def reader(ran: list[str]) -> Tool:
+        def read(path: str) -> str:
+            """Read a text file."""
+            ran.append(path)
+            return f"contents of {path}"
+
+        return tool_with(read)
+
+    def test_the_call_is_not_run_but_answered_and_the_turn_goes_on(
+        self, make_agent, fake_server, streaming
+    ):
+        ran: list[str] = []
+        notices: list[str] = []
+        agent = make_agent(tools=[self.reader(ran)], STREAMING=streaming)
+
+        agent.run_turn("rounds_C", on_notice=notices.append)
+
+        assert ran == []
+        assert notices == [
+            "The reply hit the output limit; its tool calls were not run"
+        ]
+        sent = fake_server.requests[1]["input"]
+        # The reasoning that nothing followed is left out.
+        assert [i.get("type") or i["role"] for i in sent] == [
+            "user",
+            "reasoning",
+            "function_call",
+            "function_call_output",
+        ]
+        assert sent[2]["arguments"] == "{}"
+        assert sent[2]["status"] == "completed"
+        assert sent[3]["call_id"] == "call_1"
+        assert sent[3]["output"].startswith("Error: this call was not run.")
+        assert agent.context.items[-1] == {"role": "assistant", "content": TEXT}
+
+    def test_a_call_whose_arguments_parse_is_not_run_either(
+        self, make_agent, streaming
+    ):
+        # Arguments that were cut short can still be valid JSON.
+        ran: list[str] = []
+        agent = make_agent(tools=[self.reader(ran)], STREAMING=streaming)
+
+        agent.run_turn("rounds_W")
+
+        assert ran == []
+
+    def test_the_turn_ends_after_too_many_cut_replies_in_a_row(
+        self, make_agent, fake_server, streaming
+    ):
+        agent = make_agent(tools=[self.reader([])], STREAMING=streaming)
+
+        with pytest.raises(TurnError, match="^Response incomplete: max_output_tokens$"):
+            agent.run_turn("rounds_CCCC")
+
+        assert len(fake_server.requests) == MAX_CUT_ROUNDS + 1
+        assert agent.context.items[-1]["content"] == (
+            "[Stopped after 2 model calls: Response incomplete: max_output_tokens]"
+        )
+
+    def test_a_whole_reply_between_them_starts_the_count_again(
+        self, make_agent, fake_server, streaming
+    ):
+        ran: list[str] = []
+        notices: list[str] = []
+        agent = make_agent(tools=[self.reader(ran)], STREAMING=streaming)
+
+        agent.run_turn("rounds_CCOCCOCC", on_notice=notices.append)
+
+        assert len(fake_server.requests) == 9
+        assert len(ran) == 2
+        # Cut rounds look alike, but do not count as the model repeating itself.
+        assert not any("repeating" in notice for notice in notices)
+        assert agent.context.items[-1] == {"role": "assistant", "content": TEXT}
+
+    def test_a_call_cut_off_for_another_reason_ends_the_turn(
+        self, make_agent, fake_server, streaming
+    ):
+        ran: list[str] = []
+        agent = make_agent(tools=[self.reader(ran)], STREAMING=streaming)
+
+        with pytest.raises(TurnError, match="^Response incomplete: content_filter$"):
+            agent.run_turn("rounds_F")
+
+        assert ran == []
+        assert len(fake_server.requests) == 1
+        assert agent.context.items == []

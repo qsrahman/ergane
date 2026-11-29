@@ -12,6 +12,12 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ## [Unreleased]
 
+### Changed
+
+- A reply that reaches the model's output limit while it calls tools no longer ends the
+  turn: the calls are not run, and the model is told to make them again, twice in a row
+  at most.
+
 ## [0.2.1] - 2026-11-28
 
 ### Fixed

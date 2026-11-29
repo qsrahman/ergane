@@ -155,6 +155,9 @@ What must stay true:
   history before then must take one. One can come from a reply, a web page or the input.
 - **Every function call has an output** before anything is sent or saved; calls and
   outputs are dropped together; only the newest turn keeps its tool work.
+- **A reply cut off by the output limit has none of its calls run,** even ones whose
+  arguments parse: each is answered with a note and `{}` for arguments, at most
+  `MAX_CUT_ROUNDS` times in a row. The loop guard does not count these rounds.
 - **A tool that is not `read_only` runs only if `confirm(tool, arguments)` returns true or
   `"always"`** (which allows that tool for the session). The default denies, and so does
   the console when input is not a terminal (`Console(can_ask=False)`, set by `cli.py`):

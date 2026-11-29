@@ -58,6 +58,17 @@ def _stream_failure(reason: str, code: object, message: str) -> TurnError:
     return TurnError(reason)
 
 
+def hit_output_limit(response: Response) -> bool:
+    """Whether the response stops where it does because it reached the most tokens a
+    reply may have, so that what it was writing last may be cut short."""
+    details = response.incomplete_details
+    return (
+        response.status == "incomplete"
+        and details is not None
+        and details.reason == "max_output_tokens"
+    )
+
+
 def response_problem(response: Response) -> str | None:
     """Describe what is wrong with a response, if anything.
 
