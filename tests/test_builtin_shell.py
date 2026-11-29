@@ -205,6 +205,10 @@ class TestTheProcess:
 
         assert Path(run("pwd", cwd="sub")).resolve() == (tmp_path / "sub").resolve()
 
+    @pytest.mark.parametrize("empty", ["", "  "])
+    def test_an_empty_cwd_is_the_working_directory(self, empty: str, tmp_path: Path):
+        assert run("pwd -P", cwd=empty) == str(tmp_path.resolve())
+
     def test_cwd_outside_the_allowed_directories_is_refused_and_nothing_runs(
         self, tmp_path: Path
     ):

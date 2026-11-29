@@ -12,6 +12,11 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ## [Unreleased]
 
+### Fixed
+
+- `run_command` runs in the working directory when the model gives an empty `cwd`,
+  instead of failing after you allowed the call.
+
 ## [0.3.0] - 2026-11-29
 
 ### Added

@@ -192,7 +192,8 @@ def run_command(
     16,000 characters keeps its start and end, and the full output is saved to a file
     named at the end (read it with read_file). Only cwd must be inside the working
     directory or the system temp directory, not what the command touches."""
-    directory = resolve(cwd)
+    # Some models write "" for a parameter they mean to leave out.
+    directory = resolve(cwd if cwd.strip() else ".")
     if not directory.exists():
         raise FileNotFoundError(f"{cwd} does not exist")
     if not directory.is_dir():
