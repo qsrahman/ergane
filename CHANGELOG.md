@@ -12,6 +12,12 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ## [Unreleased]
 
+### Changed
+
+- A call to a tool that does not exist, or with invalid arguments, is followed by a
+  line saying that it was not run; before, it looked like a call that ran without
+  asking.
+
 ### Fixed
 
 - `run_command` runs in the working directory when the model gives an empty `cwd`,

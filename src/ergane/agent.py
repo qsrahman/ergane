@@ -949,11 +949,15 @@ class Agent:
         )
         if not asks:
             io.on_call(call.name, call.arguments)
+        # The call's line looks like that of a call that ran, which a tool that asks
+        # never does without an answer: say that this one did not.
         if tool is None:
+            io.on_notice("Not run: there is no such tool")
             known = ", ".join(self.offered()) or "none"
             return ToolOutput(f"Unknown tool: {call.name}. Available tools: {known}.")
         if problem:
             # A call that would be rejected is not worth asking the user about.
+            io.on_notice("Not run: its arguments are invalid")
             return ToolOutput(problem)
         answer = io.confirm(tool, call.arguments) if asks else True
         if answer == "always":

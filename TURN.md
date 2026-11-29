@@ -196,8 +196,8 @@ no output (400) and an output with no call:
 
 | The call                                   | On screen                       | The model is told                                  |
 |--------------------------------------------|---------------------------------|----------------------------------------------------|
-| names a tool that does not exist           | `▸ name  args`                  | `Unknown tool: NAME. Available tools: …`          |
-| has arguments that fail `Tool.check`       | `▸ name  args`                  | `Invalid arguments: …` (you are never asked)       |
+| names a tool that does not exist           | `▸ name  args`, `Not run: …` ²  | `Unknown tool: NAME. Available tools: …`          |
+| has arguments that fail `Tool.check`       | `▸ name  args`, `Not run: …` ²  | `Invalid arguments: …` (you are never asked)       |
 | is to a read-only tool                     | `▸ name  args`                  | its result                                         |
 | is to a tool that asks, and you say yes    | `▸ name  args  allowed` ¹       | its result                                         |
 | is to a tool that asks, and you say no     | `▸ name  args  denied` ¹        | `The user denied this call.`                       |
@@ -207,6 +207,9 @@ no output (400) and an output with no call:
 with only output redirected it is the typed line `Allow name {args}? [y/N/a] y`. When
 input is not a terminal nothing is asked: the line ends `denied: input is not a
 terminal`, and the model reads `The user denied this call.`
+
+² A second line, `Not run: there is no such tool` or `Not run: its arguments are
+invalid`, since the first looks like that of a call that ran.
 
 - The `▸` line (`Console.call`) is as wide as the terminal at most, the arguments on one
   line with the middle of long values left out. It only reports a call, so plain

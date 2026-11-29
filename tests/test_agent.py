@@ -725,17 +725,30 @@ class TestAgentToolLoop:
         )
         calls: list[tuple[str, str]] = []
 
-        agent.run_turn("tool_call", on_call=lambda *call: calls.append(call))
+        notices: list[str] = []
+
+        agent.run_turn(
+            "tool_call",
+            on_call=lambda *call: calls.append(call),
+            on_notice=notices.append,
+        )
 
         assert calls == [("read_file", '{"path": "notes.txt"}')]
+        assert notices == ["Not run: its arguments are invalid"]
 
     def test_a_call_to_an_unknown_tool_is_shown(self, make_agent, streaming):
         agent = make_agent(STREAMING=streaming)
         calls: list[tuple[str, str]] = []
+        notices: list[str] = []
 
-        agent.run_turn("tool_call", on_call=lambda *call: calls.append(call))
+        agent.run_turn(
+            "tool_call",
+            on_call=lambda *call: calls.append(call),
+            on_notice=notices.append,
+        )
 
         assert calls == [("read_file", '{"path": "notes.txt"}')]
+        assert notices == ["Not run: there is no such tool"]
 
     def test_a_tool_that_is_not_read_only_is_denied_unless_confirmed(
         self, make_agent, fake_server, streaming
