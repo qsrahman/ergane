@@ -27,6 +27,7 @@ change it:
 
 import platform
 import threading
+import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -198,6 +199,7 @@ class _Turn:
 
     prompt: str
     items: ResponseInputParam  # the request's input, which grows with each round
+    todo_notes: str = ""  # what the instructions say of the todo list, all turn
     rounds: int = 0  # rounds that got a response and ran its tools
     refused: bool = False  # the server refused a request as too long, and we tried
     emptied: bool = False  # a response had nothing in it, and we asked again
@@ -249,6 +251,10 @@ class Agent:
         # What the server counted in the last request it answered; None until then,
         # and when a compatible server sends no usage.
         self.last_input_tokens: int | None = None
+        # How many of those it took from its prompt cache; None if it did not say.
+        self.last_cached_tokens: int | None = None
+        # Names the conversation to OpenAI's prompt cache (see `_cache_key`).
+        self._conversation = uuid.uuid4().hex
         self.compactor = Compactor(self.context, config, self._summarize)
         self.tools: dict[str, Tool] = {}
         self.todos = TodoList()
@@ -328,7 +334,7 @@ class Agent:
         items, trimmed = self.context.begin_turn(prompt, self._room())
         if trimmed:
             on_notice("Context trimmed: oldest turns dropped")
-        turn = _Turn(prompt, items)
+        turn = _Turn(prompt, items, todo_notes=self._todo_notes(items))
 
         while True:
             response = self._ask(turn, io)
@@ -389,10 +395,11 @@ class Agent:
                 self._report_progress(turn, io)
                 response = self.responder.send(
                     turn.items,
-                    self._instructions(turn.loop_note),
+                    self._instructions(turn.todo_notes, turn.loop_note),
                     io.on_text,
                     io.on_notice,
                     tools=self._tool_params(),
+                    prompt_cache_key=self._cache_key(),
                 )
             except (Exception, KeyboardInterrupt) as exc:
                 # Only if there was a picture to take out: then the same request
@@ -419,6 +426,9 @@ class Agent:
                 raise
             if response.usage is not None:
                 self.last_input_tokens = response.usage.input_tokens
+                # Some compatible servers leave the details out.
+                details = getattr(response.usage, "input_tokens_details", None)
+                self.last_cached_tokens = getattr(details, "cached_tokens", None)
             if response_problem(response) == NO_TEXT and not turn.emptied:
                 turn.emptied = True
                 io.on_notice("The model sent an empty reply; trying again")
@@ -713,12 +723,16 @@ class Agent:
         """The definitions of the tools, as the request carries them."""
         return [tool.param() for tool in self.offered().values()]
 
-    def _instructions(self, loop_note: str = "") -> str:
+    def _instructions(self, todo_notes: str, loop_note: str = "") -> str:
         """What every request carries as `instructions`: the system prompt, what the
         servers say, then the environment, so that the part that rarely changes
-        comes first and can be cached. The todo list, if there are tools to keep it
-        with, and the notice to a model that repeats itself (`loop_note`, of the turn
-        that is running) go last."""
+        comes first and can be cached. The todo list (`todo_notes`, see
+        `_todo_notes`) and the notice to a model that repeats itself (`loop_note`, of
+        the turn that is running) go last.
+
+        A change here makes the server read the whole conversation again, since it
+        comes after: nothing here should change from one request to the next without
+        need."""
         prompt = SYSTEM_PROMPT if self.tools else SYSTEM_PROMPT_NO_TOOLS
         if self.server_notes and self.tools:
             sections = "\n".join(
@@ -730,16 +744,47 @@ class Agent:
             "Environment:\n"
             f"- Operating system: {platform.platform()}\n"
             f"- Current date: {date.today().isoformat()}\n"
-            f"{self.todos.notes() if self.tools else ''}"
+            f"{todo_notes}"
             f"{loop_note}"
         )
 
+    def _todo_notes(self, items: ResponseInputParam) -> str:
+        """The todo list for the instructions of a turn that sends `items`, or ''.
+
+        The list is left out while the items hold a call that set it: the model reads
+        it there, and the instructions stay as the server has cached them. It is for
+        a list whose calls are gone, dropped with an earlier turn's tool work or
+        summarized. It is decided once, as the turn begins: a turn keeps the calls it
+        makes."""
+        if not self.tools:
+            return ""
+        plain = as_dicts(items)
+        calls = {i.get("call_id") for i in plain if i.get("name") == "todo"}
+        # A call that was refused says "Error" or "Invalid", and set nothing.
+        if any(
+            i.get("type") == "function_call_output"
+            and i["call_id"] in calls
+            and str(i["output"]).startswith("Todos ")
+            for i in plain
+        ):
+            return ""
+        return self.todos.notes()
+
+    def _cache_key(self) -> str | None:
+        """What requests carry as `prompt_cache_key`, which sends those of one
+        conversation to the same cache. Only OpenAI's own server is given it: another
+        may refuse a setting it does not know."""
+        if self.client.base_url.host != "api.openai.com":
+            return None
+        return f"ergane-{self._conversation}"
+
     def _fixed_estimate(self) -> tuple[int, int]:
-        """Estimate the tokens that every request carries whatever the conversation:
+        """Estimate the tokens that a request carries besides the conversation:
         the instructions, and the definitions of the tools."""
         tools = self._tool_params()
+        instructions = self._instructions(self._todo_notes(self.context.items))
         return (
-            estimate_tokens({"instructions": self._instructions()}),
+            estimate_tokens({"instructions": instructions}),
             estimate_tokens({"tools": tools}) if tools else 0,
         )
 
@@ -760,12 +805,15 @@ class Agent:
         """Forget the whole conversation, the summary too."""
         self.context.reset()
         self.todos.clear()
+        self._conversation = uuid.uuid4().hex
 
     def restore(self, items: Sequence[Mapping[str, Any]], summary: str | None) -> None:
         """Replace the whole conversation by a saved one (see `Context.restore`)."""
         self.context.restore(cast(ResponseInputParam, items), summary)
         self.todos.clear()  # the list is not saved with a session
         self.last_input_tokens = None  # what the server counted was another request
+        self.last_cached_tokens = None
+        self._conversation = uuid.uuid4().hex
 
     def undo(self) -> bool:
         """Drop the last turn; whether there was one."""

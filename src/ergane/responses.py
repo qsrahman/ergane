@@ -121,6 +121,7 @@ class Responder:
         tools: Sequence[FunctionToolParam] = (),
         max_output_tokens: int | None = None,
         low_effort: bool = False,
+        prompt_cache_key: str | None = None,
     ) -> Response:
         """Get the model's final response, passing its text to on_text as it arrives.
 
@@ -141,6 +142,8 @@ class Responder:
             max_output_tokens: A cap on the answer, if there is to be one.
             low_effort: Ask a reasoning model to think as little as it can, whatever
                 effort the user set (for a summary, which needs none).
+            prompt_cache_key: Sent as it is, for a server that routes requests to
+                its prompt cache by it.
 
         Returns:
             The final response, whatever its status.
@@ -178,6 +181,8 @@ class Responder:
             params["max_output_tokens"] = max_output_tokens
         if tools:
             params["tools"] = list(tools)
+        if prompt_cache_key is not None:
+            params["prompt_cache_key"] = prompt_cache_key
         params = without_surrogates(params)
 
         if not self.settings.streaming:

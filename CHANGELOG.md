@@ -20,6 +20,10 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ### Changed
 
+- The todo list no longer changes the instructions while a turn runs, which made the
+  server read the whole conversation again after each change: a server with a prompt
+  cache reuses much more of each request. OpenAI is also sent a `prompt_cache_key`.
+- `/context` says how many tokens of the last request came from the server's cache.
 - A reply that reaches the model's output limit while it calls tools no longer ends the
   turn: the calls are not run, and the model is told to make them again, twice in a row
   at most.

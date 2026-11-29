@@ -212,7 +212,7 @@ Type a prompt at `❯` and press Enter. Up and Down recall earlier prompts, whic
 | `/compact [FOCUS]` | Summarize the earlier turns now; `FOCUS` says what the summary must keep |
 | `/summary`        | Show the summary that stands for the earliest turns |
 | `/todo`           | Show the model's todo list (see [Tools](#tools)) |
-| `/context`        | Show how much of the context budget the next request would use: the instructions, the tool definitions and the history (estimates), the total (the server's count of the last turn while the history is as it was), and the count the server gave for the last request |
+| `/context`        | Show how much of the context budget the next request would use: the instructions, the tool definitions and the history (estimates), the total (the server's count of the last turn while the history is as it was), and the count the server gave for the last request, with how much of that came from its cache |
 | `/model [NAME]`   | List the server's models and show the current one, or switch to `NAME` for the rest of the session (Tab completes the names) |
 | `/effort [LEVEL]` | Show the reasoning effort, or set it (`none` … `max`, or `default` to leave it out) |
 | `/reset`          | Clear the conversation history and start fresh (the old one stays saved)         |
@@ -358,7 +358,7 @@ The tests run against a local fake of the Responses API. They ignore your `confi
 
 ## How it works
 
-- Requests are sent with `store=False`, so the server keeps no conversation state. The full history is resent on each turn.
+- Requests are sent with `store=False`, so the server keeps no conversation state. The full history is resent on each turn. Servers cache the start of a request and reuse it while the next one begins the same way, so ergane changes what comes first (the instructions and tool definitions) as little as it can; `/context` shows how much of the last request came from the cache, if the server says. To OpenAI (not to another `base_url`) it also sends a `prompt_cache_key` for the conversation.
 - A turn, tool calls and their results included, is added to the history once the final response completes with text. An incomplete response keeps the partial reply you already saw. A failed, refused or empty response in the first round leaves the history unchanged; after a round of tool calls has run (they may have had effects), the turn is kept with a closing note such as `[Stopped after 2 model calls: Response failed: …]`, so the model still knows what was done: say "continue" to go on, or use `/retry` to start the prompt over. An empty response (no text, no call) is asked for again once before it is reported. When a reply reaches the model's output limit while it is calling tools, the calls are not run (their arguments may be cut short): the model is told to make them again. After a third such reply in a row the turn ends.
 - When the next request would pass `compact_at` of `max_context_tokens` (instructions, tool definitions and history together), the oldest turns are summarized and the newest kept; see [Long conversations](#long-conversations). Turns that still do not fit are dropped, oldest first. Tokens are estimated at about 4 bytes of UTF-8 per token, which works with any backend's tokenizer.
 

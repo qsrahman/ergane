@@ -136,11 +136,18 @@ Every request is built the same way, and is the only place the API is called:
 | Field          | Value                                                                                                  |
 |----------------|--------------------------------------------------------------------------------------------------------|
 | `model`        | the `model` setting                                                                                    |
-| `instructions` | the system prompt (`SYSTEM_PROMPT` if the agent has tools, else `SYSTEM_PROMPT_NO_TOOLS`), then the OS and the date, then the todo list while steps are open and the agent has tools (`TodoList.notes`), then the notice to a model that repeats itself (§6) |
+| `instructions` | the system prompt (`SYSTEM_PROMPT` if the agent has tools, else `SYSTEM_PROMPT_NO_TOOLS`), then the OS and the date, then the todo list if steps are open and no call in the history holds it (`Agent._todo_notes`, decided once as the turn begins), then the notice to a model that repeats itself (§6) |
 | `input`        | **all** the items: the history, this prompt, and everything this turn has produced so far              |
 | `tools`        | the schema of every tool, if there are any (the built-ins that `builtin_tools` allows, then each server's; `cli.py`), and the `todo` tool with them (`Agent.offered`) |
 | `reasoning`    | `{"effort": …}`, only if `reasoning_effort` is set                                                      |
+| `prompt_cache_key` | a name for the conversation (`Agent._cache_key`), new after `/reset` and `/sessions`; only for `api.openai.com` |
 | `store`        | `false`                                                                                                |
+
+The server keeps what it has read of a request and reuses it as far as the next one is the
+same. `instructions` and `tools` come before the conversation in what a model reads, so a
+change there costs the whole conversation again: nothing in them changes while a turn
+runs, apart from the loop guard's notice (§6). Between turns the history itself changes
+where an earlier turn's tool work is dropped.
 
 Because `store` is false, nothing lives on the server: **each round resends everything**.
 That is why a turn with tools gets expensive, and why there is a budget check after
@@ -394,7 +401,7 @@ Three of these are worth knowing about:
 | your prompts and its replies | yes | yes (history) |
 | tool calls | one line each | yes |
 | tool results | **no** | yes |
-| the todo list | `/todo`, and a line when it changes | yes, in the instructions while steps are open |
+| the todo list | `/todo`, and a line when it changes | yes: in its own calls while they are in the history, else in the instructions while steps are open |
 | a warning that it repeats itself | one line | yes, a notice in the instructions |
 | its reasoning | no | yes, in the turn and the next one; then removed |
 | a denial | your own answer | `The user denied this call.` |

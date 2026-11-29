@@ -184,6 +184,11 @@ What must stay true:
   estimate of what was added, shortens old tool results before dropping them, then the
   latest round's, and fails only when even that does not fit; the turn is then kept with
   a note and its results dropped, like any turn after a completed round.
+- **Instructions and tool definitions do not change while a turn runs,** apart from
+  the loop guard's notice: a change there makes the server's prompt cache miss the whole
+  conversation. So the todo list is put in the instructions only as a turn begins, and
+  only when no call in the history holds it. `prompt_cache_key` goes to
+  `api.openai.com` alone.
 - **The agent prints nothing.** What the user should see goes through `on_text`,
   `on_notice`, `on_call`, `on_todos` or `confirm`, and the console prints it through
   `_emit`.

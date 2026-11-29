@@ -5,6 +5,7 @@ import socket
 import threading
 import time
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 from openai import APIConnectionError, BadRequestError, OpenAI
@@ -20,10 +21,11 @@ from ergane.prompts import (
     SYSTEM_PROMPT,
     SYSTEM_PROMPT_NO_TOOLS,
 )
-from ergane.responses import STREAM_RETRIES, response_problem
+from ergane.responses import STREAM_RETRIES, Responder, response_problem
 from ergane.tools import MAX_OUTPUT_CHARS, Image, Tool, ToolOutput
 from fake_api import (
     FUNCTION_CALL,
+    MESSAGE,
     REASONING_ITEM,
     REFUSAL,
     SECOND_FUNCTION_CALL,
@@ -2045,3 +2047,80 @@ class TestProgress:
 def read_notes(path: str) -> str:
     """Read a text file."""
     return f"contents of {path}"
+
+
+class TestPromptCache:
+    def keys(self, config_values: dict, base_url: str | None) -> tuple[Agent, list]:
+        """An agent for a server at `base_url`, and the cache keys of its requests,
+        which are not sent anywhere."""
+        client = OpenAI(api_key="test", base_url=base_url)
+        agent = Agent(make_config(**config_values), client)
+        keys: list[str | None] = []
+
+        def send(*args, prompt_cache_key=None, **kwargs):
+            keys.append(prompt_cache_key)
+            return Response.model_validate(make_response("completed", [MESSAGE]))
+
+        agent.responder.send = send
+        return agent, keys
+
+    def test_openai_gets_a_key_that_names_the_conversation(self):
+        agent, keys = self.keys({}, "https://api.openai.com/v1")
+
+        agent.run_turn("one")
+        agent.run_turn("two")
+        agent.reset()
+        agent.run_turn("three")
+        agent.restore([], None)
+        agent.run_turn("four")
+
+        assert keys[0] == keys[1]
+        assert keys[0].startswith("ergane-")
+        assert len(set(keys)) == 3
+        assert max(map(len, keys)) <= 64
+
+    def test_another_server_gets_none(self):
+        agent, keys = self.keys({}, "http://localhost:11434/v1")
+
+        agent.run_turn("one")
+
+        assert keys == [None]
+
+    @pytest.mark.parametrize("key", ["ergane-1", None])
+    def test_the_key_is_in_the_request_only_if_there_is_one(
+        self, client, fake_server, key
+    ):
+        Responder(client, make_config()).send(
+            [{"role": "user", "content": "hi"}],
+            "be brief",
+            lambda text: None,
+            lambda notice: None,
+            prompt_cache_key=key,
+        )
+
+        assert fake_server.requests[0].get("prompt_cache_key") == key
+        assert ("prompt_cache_key" in fake_server.requests[0]) == bool(key)
+
+    def test_the_cached_tokens_are_kept_and_forgotten_with_the_count(self, make_agent):
+        agent = make_agent()
+
+        agent.run_turn("usage")
+
+        assert agent.last_cached_tokens == 0
+        agent.restore([], None)
+        assert agent.last_cached_tokens is None
+
+    def test_a_server_that_leaves_the_details_out_is_no_error(self, make_agent):
+        agent = make_agent()
+        usage = {"input_tokens": 5, "output_tokens": 1, "total_tokens": 6}
+        reply = Response.model_construct(
+            **{**make_response("completed"), "usage": SimpleNamespace(**usage)}
+        )
+        reply.output = Response.model_validate(
+            make_response("completed", [MESSAGE])
+        ).output
+        agent.responder.send = lambda *args, **kwargs: reply
+
+        agent.run_turn("hi")
+
+        assert (agent.last_input_tokens, agent.last_cached_tokens) == (5, None)

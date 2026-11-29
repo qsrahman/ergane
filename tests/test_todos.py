@@ -138,7 +138,7 @@ class TestAgentWithTodos:
         assert request["instructions"].startswith(SYSTEM_PROMPT_NO_TOOLS)
         assert "todo" not in request["instructions"]
 
-    def test_open_steps_are_in_the_next_requests_instructions(
+    def test_open_steps_are_in_the_instructions_when_no_call_holds_them(
         self, make_agent, fake_server
     ):
         agent = make_agent(tools=[tool_with(read_file)])
@@ -146,7 +146,35 @@ class TestAgentWithTodos:
 
         agent.run_turn("hi")
 
-        assert "[>] write it" in fake_server.requests[0]["instructions"]
+        request = fake_server.requests[0]
+        assert "as this turn began" in request["instructions"]
+        assert "[>] write it" in request["instructions"]
+        assert request["input"] == [{"role": "user", "content": "hi"}]
+
+    def test_the_instructions_do_not_change_while_a_turn_runs(
+        self, make_agent, fake_server
+    ):
+        # What a server has cached holds as far as a request is the same as the last.
+        agent = make_agent(tools=[tool_with(read_file)])
+        call(agent.todos, ("old step", "pending"))
+
+        agent.run_turn("tool_todo")
+
+        first, second = fake_server.requests
+        assert "old step" in first["instructions"]
+        assert second["instructions"] == first["instructions"]
+        assert second["input"][: len(first["input"])] == first["input"]
+        assert agent.todos.render() == "[>] write it\n[ ] test it"
+
+    def test_the_list_counts_toward_the_context(self, make_agent):
+        agent = make_agent(tools=[tool_with(read_file)])
+        without = agent.context_estimate()
+        call(agent.todos, ("x" * 400, "pending"))
+
+        instructions, tools, history = agent.context_estimate()
+
+        assert instructions >= without[0] + 100
+        assert (tools, history) == without[1:]
 
     def test_the_list_is_left_out_once_no_tool_is_left(self, make_agent, fake_server):
         agent = make_agent()
@@ -281,9 +309,38 @@ class TestTheTodoToolThroughTheModel:
         agent.run_turn("one turn")  # the first turn's tool work is dropped from now on
         agent.run_turn("another")
 
-        last = fake_server.requests[-1]
-        assert not any(item.get("type") == "function_call" for item in last["input"])
-        assert "[>] write it\n[ ] test it" in last["instructions"]
+        *_, second, third = fake_server.requests
+        # While the call is there, the list is not said twice.
+        assert any(item.get("type") == "function_call" for item in second["input"])
+        assert "[>] write it" not in second["instructions"]
+        assert not any(item.get("type") == "function_call" for item in third["input"])
+        assert "[>] write it\n[ ] test it" in third["instructions"]
+
+    def test_a_call_that_was_refused_does_not_stand_for_the_list(
+        self, make_agent, fake_server, streaming
+    ):
+        agent = self.agent(make_agent, streaming)
+        call(agent.todos, ("kept step", "pending"))
+        agent.run_turn("tool_todo_two_active")
+
+        agent.run_turn("hi")
+
+        assert "kept step" in fake_server.requests[-1]["instructions"]
+
+    def test_the_output_of_another_tool_does_not_stand_for_the_list(
+        self, make_agent, fake_server, streaming
+    ):
+        def says_todos(path: str) -> str:
+            """Read a text file."""
+            return "Todos are what this file lists"
+
+        agent = make_agent(tools=[tool_with(says_todos)], STREAMING=streaming)
+        call(agent.todos, ("kept step", "pending"))
+        agent.run_turn("tool_call")
+
+        agent.run_turn("hi")
+
+        assert "kept step" in fake_server.requests[-1]["instructions"]
 
     def test_two_steps_in_progress_come_back_as_an_error_and_change_nothing(
         self, make_agent, fake_server, streaming

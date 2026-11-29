@@ -8,9 +8,10 @@ the old one, so there are no ids to keep in step. Unlike them, a list with two
 once"; the error says how to fix the call.
 
 The list lives in memory, in `TodoList`, which the agent owns. The history keeps old
-tool calls only for the newest turn, so the agent puts a list that still has open items
-into the instructions of each request (`TodoList.notes`), where it survives dropped
-tool results and summaries. It is not saved with a session.
+tool calls only for the newest turn, so when no call in a turn's history holds a list
+that still has open items, the agent puts the list into that turn's instructions
+(`TodoList.notes`, `Agent._todo_notes`), where it survives dropped tool results and
+summaries. It is not saved with a session.
 """
 
 import threading
@@ -122,10 +123,11 @@ class TodoList:
         return any(i.status in ("pending", "in_progress") for i in self.items)
 
     def notes(self) -> str:
-        """What goes into each request's instructions while steps are open, or ''."""
+        """What goes into a turn's instructions while steps are open, or ''."""
         if not self.open:
             return ""
         return (
-            "\nYour todo list so far (your own notes; keep it up to date with the "
-            f"todo tool):\n{self.render()}\n"
+            "\nYour todo list as this turn began (your own notes; keep it up to date "
+            "with the todo tool, whose later calls replace this):\n"
+            f"{self.render()}\n"
         )

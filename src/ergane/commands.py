@@ -316,9 +316,11 @@ def context_(repl: Repl, args: str) -> None:
     else:
         rows.append(("summarizes at", "off (/compact does it by hand)"))
     if agent.last_input_tokens is not None:
-        rows.append(
-            ("last request", f"{agent.last_input_tokens:,} (counted by the server)")
-        )
+        cached = agent.last_cached_tokens
+        said = "counted by the server"
+        if cached is not None:
+            said += f"; {cached:,} from its cache"
+        rows.append(("last request", f"{agent.last_input_tokens:,} ({said})"))
     repl.console.columns(rows)
 
 

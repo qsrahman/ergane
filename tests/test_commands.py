@@ -407,6 +407,17 @@ class TestContextCommand:
             in capsys.readouterr().out
         )
 
+    def test_it_says_how_much_of_the_last_request_was_cached(
+        self, monkeypatch, make_agent, capsys
+    ):
+        agent = make_agent()
+        agent.last_input_tokens, agent.last_cached_tokens = 12345, 12000
+
+        run_repl(monkeypatch, agent, ["/context", "/exit"])
+
+        out = " ".join(capsys.readouterr().out.split())
+        assert "12,345 (counted by the server; 12,000 from its cache)" in out
+
     def test_the_history_grows_and_a_reset_empties_it(
         self, monkeypatch, make_agent, capsys
     ):
