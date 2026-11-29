@@ -208,6 +208,10 @@ class _Turn:
     loop_note: str = ""  # what the instructions say while the model repeats itself
 
 
+def _model_calls(count: int) -> str:
+    return f"{count} model call{'' if count == 1 else 's'}"
+
+
 class Agent:
     """Sends conversation turns to the model. Does no terminal I/O of its own."""
 
@@ -554,7 +558,7 @@ class Agent:
 
     def _report_progress(self, turn: _Turn, io: _Callbacks) -> None:
         """Pass `on_progress` the history as it would be if the turn ended here."""
-        done = f" after {turn.rounds} model calls" if turn.rounds else ""
+        done = f" after {_model_calls(turn.rounds)}" if turn.rounds else ""
         note = (
             f"[Unfinished: ergane ended during this turn{done}. There is no reply, "
             "and a call that is not shown here may still have run.]"
@@ -568,7 +572,7 @@ class Agent:
     ) -> None:
         """Save a turn that failed after `rounds` completed rounds, closed with a
         note, so the model still knows the work already done."""
-        self._save_with_note(items, f"Stopped after {rounds} model calls: {reason}")
+        self._save_with_note(items, f"Stopped after {_model_calls(rounds)}: {reason}")
 
     def _save_with_note(self, items: ResponseInputParam, message: str) -> None:
         """Save a turn that has no final answer, closed with an assistant note.

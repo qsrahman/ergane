@@ -643,7 +643,7 @@ class TestSessions:
             "function_call_output",
             "assistant",
         ]
-        assert "after 1 model calls" in second[-1]["content"]
+        assert "after 1 model call" in second[-1]["content"]
         [info] = store.sessions()
         assert store.load(info.id).items[-1] == {"role": "assistant", "content": TEXT}
 

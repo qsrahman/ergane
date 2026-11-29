@@ -921,7 +921,7 @@ class TestAgentToolLoop:
         ]
         assert items[2]["output"] == DROPPED_OUTPUT
         assert items[3]["content"] == (
-            "[Stopped after 1 model calls: its results passed the context budget]"
+            "[Stopped after 1 model call: its results passed the context budget]"
         )
 
     def test_a_model_that_repeats_itself_is_stopped_and_the_turn_kept(
@@ -1058,7 +1058,7 @@ class TestAgentToolLoop:
             FIRST_OUTPUT,
             {
                 "role": "assistant",
-                "content": f"[Stopped after 1 model calls: {reason}]",
+                "content": f"[Stopped after 1 model call: {reason}]",
             },
         ]
 
@@ -1072,7 +1072,7 @@ class TestAgentToolLoop:
 
         assert agent.context.items[-1] == {
             "role": "assistant",
-            "content": "[Stopped after 1 model calls: BadRequestError]",
+            "content": "[Stopped after 1 model call: BadRequestError]",
         }
         assert agent.context.items[1:3] == [FUNCTION_CALL, FIRST_OUTPUT]
 
@@ -1098,7 +1098,7 @@ class TestAgentToolLoop:
             FUNCTION_CALL,
             FIRST_OUTPUT,
         ]
-        assert sent[3]["content"].startswith("[Stopped after 1 model calls: ")
+        assert sent[3]["content"].startswith("[Stopped after 1 model call: ")
 
         # /retry drops only the last turn; the one kept after the failure stays.
         assert agent.context.rewind() == "go on"
@@ -1134,7 +1134,7 @@ class TestAgentToolLoop:
             FIRST_OUTPUT,
             {
                 "role": "assistant",
-                "content": "[Stopped after 1 model calls: interrupted by the user]",
+                "content": "[Stopped after 1 model call: interrupted by the user]",
             },
         ]
         agent.run_turn("go on")  # the history is valid: the API takes it
@@ -1624,7 +1624,7 @@ class TestStreamRetry:
             FIRST_OUTPUT,
             {
                 "role": "assistant",
-                "content": f"[Stopped after 1 model calls: {reason}]",
+                "content": f"[Stopped after 1 model call: {reason}]",
             },
         ]
 
@@ -2009,7 +2009,7 @@ class TestProgress:
             "function_call_output",
             "assistant",
         ]
-        assert "after 1 model calls" in second[-1]["content"]
+        assert "after 1 model call" in second[-1]["content"]
         # The history changes only when a turn ends.
         assert histories == [0, 0, 4]
         # As saved: the tool work of the turn before is gone.

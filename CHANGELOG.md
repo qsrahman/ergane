@@ -16,6 +16,7 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 - `run_command` runs in the working directory when the model gives an empty `cwd`,
   instead of failing after you allowed the call.
+- The note on an unfinished or stopped turn says "1 model call", not "1 model calls".
 
 ## [0.3.0] - 2026-11-29
 
