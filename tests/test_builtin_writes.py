@@ -319,12 +319,14 @@ class TestThePreviews:
         assert "-b = 2" in text and "+b = 3" in text
         assert (tmp_path / "f.py").read_text() == "a = 1\nb = 2\n"
 
-    def test_an_edit_that_would_fail_says_why(self, tmp_path: Path):
+    def test_an_edit_that_would_fail_raises_as_the_call_would(self, tmp_path: Path):
         (tmp_path / "f.py").write_text("a = 1\n")
+        arguments = {"path": "f.py", "old_text": "zzz", "new_text": "y"}
 
-        text = _preview_edit("f.py", "zzz", "y")
+        failure = edit_file.foreseen_failure(json.dumps(arguments))
 
-        assert text.startswith("This edit would fail: Could not find old_text")
+        assert failure is not None and failure.startswith("Error: EditError: Could not")
+        assert failure == call(edit_file, **arguments)
 
     def test_a_directory_is_not_shown_as_a_new_file(self, tmp_path: Path):
         # The write would fail, so the preview must not describe it as a file to create.

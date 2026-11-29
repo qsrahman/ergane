@@ -14,6 +14,7 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ### Changed
 
+- An edit or write that cannot be made is no longer asked about: the model is told why.
 - "Show the change" prints the whole diff; before, it stopped after 120 lines.
 - `/context` shows the history's reasoning on a line of its own, since a server may not
   count it (Ollama does not count the reasoning of earlier turns).

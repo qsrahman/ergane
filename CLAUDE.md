@@ -205,7 +205,8 @@ What must stay true:
   overwritten (`writes.py`): the path the model wrote must not be a link, a new file is
   made with `O_EXCL`, and an existing one is opened with `O_NOFOLLOW` after an `lstat`
   (opening a named pipe would block). `edit_file` and its preview share one plan
-  (`_plan_edit`), so the diff the user approves is the change that is made.
+  (`_plan_edit`), so the diff the user approves is the change that is made. A preview
+  raises when the call cannot work, and then no one is asked (`Tool.foreseen_failure`).
 - **A tool that is not `read_only` asks, and these are:** `write_file`, `edit_file`,
   `run_command`, `web_fetch` and `web_search` (a page the model read can tell it what to
   fetch or search). `read_file`, which only reads, runs on a thread and cannot be

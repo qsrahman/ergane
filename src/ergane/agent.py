@@ -947,7 +947,10 @@ class Agent:
             and problem is None
             and tool.name not in self.always_allowed
         )
-        if not asks:
+        failure = None
+        if tool is not None and asks:
+            failure = tool.foreseen_failure(call.arguments)
+        if not asks or failure:
             io.on_call(call.name, call.arguments)
         # The call's line looks like that of a call that ran, which a tool that asks
         # never does without an answer: say that this one did not.
@@ -959,6 +962,10 @@ class Agent:
             # A call that would be rejected is not worth asking the user about.
             io.on_notice("Not run: its arguments are invalid")
             return ToolOutput(problem)
+        if failure:
+            # Nor is a change that cannot be made; the model reads why, as from a call.
+            io.on_notice("Not run: it would fail")
+            return ToolOutput(failure)
         answer = io.confirm(tool, call.arguments) if asks else True
         if answer == "always":
             self.always_allowed.add(tool.name)

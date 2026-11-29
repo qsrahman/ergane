@@ -1,8 +1,9 @@
 """The tools that change files: `write_file` and `edit_file`.
 
 Neither is read-only, so each asks before it runs, and the question can show the change
-(`preview`): a diff, worked out without writing anything. They run one at a time, after
-the calls before them, so there is no lock.
+(`preview`): a diff, worked out without writing anything, which raises if the change
+cannot be made, so that no one is asked about it. They run one at a time, after the calls
+before them, so there is no lock.
 
 Every path goes through `_paths.resolve`, and the path it returns is the one written.
 A file is never written through a symbolic link: the path the model wrote must not be one,
@@ -19,7 +20,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from ergane.builtin._edit import EditError, edit_text
+from ergane.builtin._edit import edit_text
 from ergane.builtin._paths import (
     File,
     absolute_path,
@@ -153,11 +154,12 @@ def _preview_write(path: str, content: str) -> str:
 def _preview_edit(
     path: str, old_text: str, new_text: str, replace_all: bool = False
 ) -> str:
-    """What `edit_file` would do: a diff, or why it would fail."""
-    try:
-        _, before, after, _ = _plan_edit(path, old_text, new_text, replace_all)
-    except EditError as exc:
-        return f"This edit would fail: {exc}"
+    """What `edit_file` would do, as a diff.
+
+    Raises:
+        EditError: If the edit cannot be made.
+    """
+    _, before, after, _ = _plan_edit(path, old_text, new_text, replace_all)
     return _diff(before, after, path)
 
 

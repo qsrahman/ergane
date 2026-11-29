@@ -169,9 +169,10 @@ def save(path: str, text: str) -> str:
 ```
 
 The menu then always has a last option, "Show the change" (`?` at a typed question), which
-prints that text, all of it, and asks again. The preview runs only when the user asks, in the main
-thread, and must change nothing. If it raises, the user is told, and the question stays.
-`write_file` and `edit_file` show a diff this way.
+prints that text, all of it, and asks again. The preview runs in the main thread, before
+the question as well as when the user asks, and must change nothing. It must raise when
+the call cannot work: the user is then not asked, and the model reads the error as the
+result of its call. `write_file` and `edit_file` show a diff this way.
 
 ## Testing it
 

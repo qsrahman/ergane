@@ -504,6 +504,24 @@ class TestPreview:
             '{"path": "p", "text": "t"}'
         ) == ("p would hold 't'")
 
+    def test_a_preview_that_raises_foretells_what_the_call_would_say(self):
+        def refuse(path: str, text: str) -> str:
+            raise ValueError("no room")
+
+        built = Tool.from_function(self.save, read_only=False, preview=refuse)
+
+        assert built.foreseen_failure('{"path": "p", "text": "t"}') == (
+            "Error: ValueError: no room"
+        )
+
+    def test_nothing_is_foretold_without_a_failing_preview(self):
+        arguments = '{"path": "p", "text": "t"}'
+        plain = Tool.from_function(self.save, read_only=False)
+        shown = Tool.from_function(self.save, read_only=False, preview=self.show)
+
+        assert plain.foreseen_failure(arguments) is None
+        assert shown.foreseen_failure(arguments) is None
+
     def test_a_preview_changes_nothing_about_the_definition_the_model_sees(self):
         plain = Tool.from_function(self.save, read_only=False)
         with_preview = Tool.from_function(self.save, read_only=False, preview=self.show)

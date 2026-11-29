@@ -62,6 +62,10 @@ def invalid_arguments(problems: Iterable[str]) -> str:
     return "Invalid arguments: " + "; ".join(problems)
 
 
+def _failure(exc: Exception) -> str:
+    return f"Error: {type(exc).__name__}: {exc}"
+
+
 def _make_check(checker: TypeAdapter[str]) -> Callable[[str], str | None]:
     """Make a check of the model's arguments out of an adapter that runs nothing."""
 
@@ -117,7 +121,8 @@ class Tool:
                 a tool that changes anything must say so.
             preview: A function with the same parameters as `function`, which returns
                 what the call would change, as text for the user to read before
-                allowing it (a diff, say). It must change nothing.
+                allowing it (a diff, say). It must change nothing, and raise if the
+                call cannot work: the user is then not asked.
 
         Returns:
             The tool.
@@ -188,6 +193,17 @@ class Tool:
             "strict": False,
         }
 
+    def foreseen_failure(self, arguments: str) -> str | None:
+        """What `call` would report, if the preview already shows that the call cannot
+        work; None if it may, or if there is no preview to tell."""
+        if self.preview is None:
+            return None
+        try:
+            self.preview(arguments)
+        except Exception as exc:  # noqa: BLE001
+            return _failure(exc)
+        return None
+
     def call(self, arguments: str) -> str:
         """The text of `call_output`: what most callers want."""
         return self.call_output(arguments).text
@@ -210,7 +226,7 @@ class Tool:
         try:
             result = self.runner(arguments)
         except Exception as exc:  # noqa: BLE001
-            return ToolOutput(f"Error: {type(exc).__name__}: {exc}")
+            return ToolOutput(_failure(exc))
         if isinstance(result, str):
             result = ToolOutput(result)
         text = result.text

@@ -736,6 +736,51 @@ class TestAgentToolLoop:
         assert calls == [("read_file", '{"path": "notes.txt"}')]
         assert notices == ["Not run: its arguments are invalid"]
 
+    @pytest.mark.parametrize("fails", [True, False])
+    def test_a_change_that_cannot_be_made_is_not_asked_about(
+        self, make_agent, fake_server, streaming, fails
+    ):
+        ran: list[str] = []
+
+        def read_file(path: str) -> str:
+            """Read a text file."""
+            ran.append(path)
+            return "done"
+
+        def preview(path: str) -> str:
+            if fails:
+                raise ValueError("cannot be made")
+            return "a change"
+
+        agent = make_agent(
+            tools=[Tool.from_function(read_file, read_only=False, preview=preview)],
+            STREAMING=streaming,
+        )
+        asked: list[str] = []
+        calls: list[tuple[str, str]] = []
+        notices: list[str] = []
+
+        def confirm(tool: Tool, arguments: str) -> bool:
+            asked.append(arguments)
+            return False
+
+        agent.run_turn(
+            "tool_call",
+            confirm=confirm,
+            on_call=lambda *call: calls.append(call),
+            on_notice=notices.append,
+        )
+
+        output = fake_server.requests[1]["input"][-1]["output"]
+        assert ran == []
+        if fails:
+            assert asked == [] and len(calls) == 1
+            assert notices == ["Not run: it would fail"]
+            assert output == "Error: ValueError: cannot be made"
+        else:
+            assert len(asked) == 1 and calls == [] and notices == []
+            assert output == "The user denied this call."
+
     def test_a_call_to_an_unknown_tool_is_shown(self, make_agent, streaming):
         agent = make_agent(STREAMING=streaming)
         calls: list[tuple[str, str]] = []
