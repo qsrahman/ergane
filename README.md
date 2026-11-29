@@ -212,7 +212,7 @@ Type a prompt at `❯` and press Enter. Up and Down recall earlier prompts, whic
 | `/compact [FOCUS]` | Summarize the earlier turns now; `FOCUS` says what the summary must keep |
 | `/summary`        | Show the summary that stands for the earliest turns |
 | `/todo`           | Show the model's todo list (see [Tools](#tools)) |
-| `/context`        | Show how much of the context budget the next request would use: the instructions, the tool definitions and the history (estimates), the total (the server's count of the last turn while the history is as it was), and the count the server gave for the last request, with how much of that came from its cache |
+| `/context`        | Show how much of the context budget the next request would use: the instructions, the tool definitions, the history and, on a line of its own, its reasoning (estimates), the total (the server's count of the last turn while the history is as it was), and the count the server gave for the last request, with how much of that came from its cache |
 | `/model [NAME]`   | List the server's models and show the current one, or switch to `NAME` for the rest of the session (Tab completes the names) |
 | `/effort [LEVEL]` | Show the reasoning effort, or set it (`none` … `max`, or `default` to leave it out) |
 | `/reset`          | Clear the conversation history and start fresh (the old one stays saved)         |

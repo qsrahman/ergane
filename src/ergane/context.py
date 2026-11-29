@@ -64,6 +64,15 @@ def estimate_tokens(item: Mapping[str, object]) -> int:
     return text + images * IMAGE_TOKENS + 1
 
 
+def _without_reasoning(items: ResponseInputParam) -> int:
+    """The estimated tokens of the items that are not reasoning."""
+    return sum(
+        estimate_tokens(item)
+        for item in as_dicts(items)
+        if item.get("type") != "reasoning"
+    )
+
+
 class Context:
     """Conversation history, resent in full each turn because requests use store=False.
 
@@ -207,11 +216,22 @@ class Context:
         if counted is None:
             self.counted = None
         else:
-            dropped = sum(estimate_tokens(item) for item in items) - sum(
-                estimate_tokens(item) for item in self.items
-            )
+            # Only tool work of a turn before the newest is dropped. Its calls and
+            # outputs were in the counted request; its reasoning is not taken off,
+            # since a server may leave the reasoning of an earlier turn out of its
+            # count (Ollama does), and a count that is too low summarizes too late.
+            dropped = _without_reasoning(items) - _without_reasoning(self.items)
             self.counted = counted - dropped
         self.revision += 1
+
+    def reasoning_estimate(self) -> int:
+        """The part of `estimate` that is reasoning items, which a server may not
+        count once a new turn has begun."""
+        return sum(
+            estimate_tokens(item)
+            for item in as_dicts(self.items)
+            if item.get("type") == "reasoning"
+        )
 
     def plan_compaction(self, keep_tokens: int) -> int:
         """Choose how much of the oldest history to summarize.

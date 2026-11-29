@@ -14,12 +14,16 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ### Changed
 
+- `/context` shows the history's reasoning on a line of its own, since a server may not
+  count it (Ollama does not count the reasoning of earlier turns).
 - A call to a tool that does not exist, or with invalid arguments, is followed by a
   line saying that it was not run; before, it looked like a call that ran without
   asking.
 
 ### Fixed
 
+- The context total no longer drops too low, even below zero, after a turn with long
+  reasoning, which made summarizing start late.
 - A call's line that is too wide cuts the long values first, so the path of the file
   in an edit's question is no longer shortened while its text can be.
 - `run_command` runs in the working directory when the model gives an empty `cwd`,

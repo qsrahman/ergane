@@ -382,6 +382,23 @@ class TestContextCommand:
             f"  total          ~{total:,} of 10,000 ({total * 100 // 10000}%)\n" in out
         )
         assert "last request" not in out  # nothing has been sent yet
+        assert "reasoning" not in out  # there is none
+
+    def test_reasoning_has_a_line_of_its_own(self, monkeypatch, make_agent, capsys):
+        agent = make_agent(MAX_CONTEXT_TOKENS=10000)
+        thinking = {"type": "reasoning", "id": "rs_1", "summary": []}
+        draft, _ = agent.context.begin_turn("q", 10000)
+        agent.context.save_turn(
+            [*draft, thinking, {"role": "assistant", "content": "a"}]
+        )
+        history = agent.context_estimate()[2]
+        reasoning = estimate_tokens(thinking)
+
+        run_repl(monkeypatch, agent, ["/context", "/exit"])
+
+        out = " ".join(capsys.readouterr().out.split())
+        assert f"history ~{history - reasoning:,} reasoning ~{reasoning:,} " in out
+        assert "(a server may not count it) total" in out
 
     def test_the_total_is_the_servers_count_while_it_holds(
         self, monkeypatch, make_agent, capsys

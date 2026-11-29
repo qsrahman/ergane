@@ -300,16 +300,21 @@ def context_(repl: Repl, args: str) -> None:
     counted = agent.counted_tokens() is not None
     total = agent.request_tokens()
     budget = agent.config.max_context_tokens
+    reasoning = agent.context.reasoning_estimate()
     rows = [
         ("instructions", f"~{instructions:,}"),
         (f"tools ({len(agent.offered())})", f"~{tools:,}"),
-        ("history", f"~{history:,}"),
+        ("history", f"~{history - reasoning:,}"),
+    ]
+    if reasoning:
+        rows.append(("reasoning", f"~{reasoning:,} (a server may not count it)"))
+    rows.append(
         (
             "total",
             f"{'' if counted else '~'}{total:,} of {budget:,} ({total * 100 // budget}%)"
             + (" (counted by the server)" if counted else ""),
-        ),
-    ]
+        )
+    )
     if agent.config.auto_compact:
         trigger = int(agent.config.compact_at * budget)
         rows.append(("summarizes at", f"~{trigger:,}"))

@@ -436,8 +436,31 @@ class TestContextCounted:
         # The first turn's tool work is dropped by this save, so it is not sent again.
         context.save_turn([*draft, *TOOL_TURN[1:]], 9000)
 
-        dropped = sum(estimate_tokens(item) for item in TOOL_TURN[1:4])
+        dropped = sum(estimate_tokens(item) for item in TOOL_TURN[2:4])
         assert context.counted == 9000 - dropped
+
+    def test_the_reasoning_of_an_earlier_turn_is_not_taken_off(self):
+        # The server may not have counted it: taking it off made the count negative.
+        thinking = {
+            "type": "reasoning",
+            "id": "rs_1",
+            "summary": [{"type": "summary_text", "text": "think " * 4000}],
+        }
+        context = Context()
+        draft, _ = context.begin_turn("q", ROOMY)
+        save_reply_items = [thinking, {"role": "assistant", "content": "a"}]
+        context.save_turn([*draft, *save_reply_items], 9000)
+        draft, _ = context.begin_turn("again", ROOMY)
+
+        context.save_turn([*draft, {"role": "assistant", "content": "b"}], 500)
+
+        assert context.counted == 500
+
+    def test_the_estimate_of_the_reasoning_is_part_of_the_estimate(self):
+        context = self.saved()
+
+        assert context.reasoning_estimate() == estimate_tokens(TOOL_TURN[1])
+        assert context.reasoning_estimate() < context.estimate()
 
     @pytest.mark.parametrize(
         "change",
