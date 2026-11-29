@@ -208,6 +208,27 @@ def _fit(arguments: str, room: int, pretty: bool = False) -> tuple[str, bool]:
     return line[: room - 1] + "…", True
 
 
+def _summary(tool: Tool, arguments: str) -> tuple[str, str] | None:
+    """What a question can say of a call whose change is too long to read in it: the
+    arguments that say what it changes (`Tool.brief`), as JSON text, and how many
+    lines its diff adds and removes. None if the tool has no such summary, or its
+    preview shows no changed line: then the arguments are all there is to ask about."""
+    if tool.preview is None or not tool.brief:
+        return None
+    try:
+        parsed = json.loads(arguments)
+        change = tool.preview(arguments)
+        brief = {name: parsed[name] for name in tool.brief if name in parsed}
+    except Exception:  # noqa: BLE001
+        return None
+    lines = change.split("\n")[1:]  # the first names the file
+    added = sum(line.startswith("+") for line in lines)
+    removed = sum(line.startswith("-") for line in lines)
+    if not added and not removed:
+        return None
+    return json.dumps(brief, ensure_ascii=False), f" (+{added} -{removed})"
+
+
 class Console:
     """Terminal output that is safe to show and keeps its blocks apart.
 
@@ -411,19 +432,22 @@ class Console:
         )
         self._emit([(_NOTICE_STYLES[level], "\n".join(lines) + "\n")], status=True)
 
-    def _call_line(self, name: str, arguments: str, outcome: str, style: str) -> None:
-        """Print a tool call as one status line: `▸ name  arguments`, then `outcome`.
+    def _call_line(
+        self, name: str, arguments: str, outcome: str, style: str, note: str = ""
+    ) -> None:
+        """Print a tool call as one status line: `▸ name  arguments`, then `note`,
+        which belongs to the arguments, and `outcome`.
 
         The line is as wide as the terminal at most, with the middle of long strings
         in the arguments left out (see `confirm`).
         """
         name = " ".join(name.split())  # one line, whatever the server called it
-        used = len(f"▸ {name}  ") + (len(f"  {outcome}") if outcome else 0)
+        used = len(f"▸ {name}  {note}") + (len(f"  {outcome}") if outcome else 0)
         shown, _ = _fit(arguments, _room(used), pretty=True)
         self._emit(
             [
                 ("class:call.name", f"▸ {name}"),
-                ("class:call.args", f"  {shown}" if shown else ""),
+                ("class:call.args", f"  {shown}{note}" if shown else ""),
                 (style, f"  {outcome}" if outcome else ""),
                 ("", "\n"),
             ],
@@ -439,13 +463,14 @@ class Console:
         """
         self._call_line(name, arguments, "", "")
 
-    def _ask_typed(self, tool: Tool, arguments: str) -> str:
+    def _ask_typed(self, tool: Tool, arguments: str, note: str) -> str:
         """The question as a line the user types the answer to: "y", "a", "?" or "n"
         (anything else, and the end of input, is a no)."""
         before = f"Allow {tool.name} "
-        shown, shortened = _fit(arguments, _room(len(before) + len("? [y/N/a/?] ")))
+        used = len(before) + len(f"{note}? [y/N/a/?] ")
+        shown, shortened = _fit(arguments, _room(used))
         more = shortened or tool.preview is not None
-        prompt = f"{before}{shown}? [y/N/a{'/?' if more else ''}] "
+        prompt = f"{before}{shown}{note}? [y/N/a{'/?' if more else ''}] "
         self.at_line_start = False  # the prompt leaves the cursor after it
         self.trailing = 0
         try:
@@ -459,16 +484,16 @@ class Console:
             answer, "n"
         )
 
-    def _ask_menu(self, choose: Choose, tool: Tool, arguments: str) -> str:
+    def _ask_menu(self, choose: Choose, tool: Tool, arguments: str, note: str) -> str:
         """The question as a menu (see `Choose`), whose first option, the default, is
         the no. It is gone when answered: `confirm` prints a line of what was decided."""
         name = " ".join(sanitize(tool.name).split())
-        shown, shortened = _fit(arguments, _room(len(f"Allow {name} ") + 4))
+        shown, shortened = _fit(arguments, _room(len(f"Allow {name} {note}") + 4))
         question = FormattedText(
             [
                 ("", "Allow "),
                 ("class:call.name", name),
-                ("class:call.args", f" {sanitize(shown)}"),
+                ("class:call.args", f" {sanitize(shown)}{note}"),
                 ("", "?"),
             ]
         )
@@ -519,7 +544,10 @@ class Console:
         again, so nothing is hidden for good. The line is the JSON that will be run, on
         one line: padding between its tokens cannot push the call off the screen. A tool
         that has a `preview` always offers `?`, "Show the change", which prints what the
-        call would change (a diff) instead of the arguments.
+        call would change (a diff) instead of the arguments. If such a tool also has a
+        `brief` and the arguments do not fit, the line shows those arguments only and
+        how many lines the diff adds and removes, since two long texts cut in the
+        middle can read the same.
 
         On a terminal the question is a menu with Deny first, which Enter picks; y, a,
         n and ? choose too. When it is answered the menu is gone and a line of the
@@ -540,13 +568,19 @@ class Console:
                 tool.name, arguments, "denied: input is not a terminal", "class:denied"
             )
             return False
+        asked, note = arguments, ""
+        name = " ".join(sanitize(tool.name).split())
+        if _fit(arguments, _room(len(f"Allow {name} ? [y/N/a/?] ")))[1] and (
+            summary := _summary(tool, arguments)
+        ):
+            asked, note = summary
         while True:
             self.end_line()
             _discard_typed_ahead()
             if self.choose is not None:
-                answer = self._ask_menu(self.choose, tool, arguments)
+                answer = self._ask_menu(self.choose, tool, asked, note)
             else:
-                answer = self._ask_typed(tool, arguments)
+                answer = self._ask_typed(tool, asked, note)
             if answer != "?":
                 break
             # Set apart from the call line above it and from the question below it.
@@ -561,7 +595,7 @@ class Console:
             self.trailing = 1
             decided = {"y": "allowed", "a": "always allowed"}.get(answer, "denied")
             style = "class:allowed" if answer in ("y", "a") else "class:denied"
-            self._call_line(tool.name, arguments, decided, style)
+            self._call_line(tool.name, asked, decided, style, note)
         if answer == "a":
             return "always"
         return answer == "y"

@@ -246,8 +246,10 @@ What must stay true:
   gives; only a warning or an error is in brackets, so that colour is not the only thing
   that tells them from a routine line: the agent's own are routine, and `Repl` and `cli.py` mark the failures and the
   mistakes. A status line that only reports a call shows plain arguments as `key=value`;
-  the permission question is always the exact JSON that will run. A change to a file is
-  shown as a diff coloured by its lines (`diff-add`, `diff-del`, `diff-hunk`,
+  the permission question is the exact JSON that will run, except that a change too long
+  to read there is asked as the tool's `brief` arguments and the diff's line counts (two
+  texts cut in the middle can read the same); `?` shows the whole diff. A change to a
+  file is shown as a diff coloured by its lines (`diff-add`, `diff-del`, `diff-hunk`,
   `diff-file`), whose first line names the file once. Notices wrap at the terminal's
   width with a hanging indent, a status block after reply text is set apart by a blank
   line (`Console.after_text` and `trailing` keep track), and the dimmed fence lines of

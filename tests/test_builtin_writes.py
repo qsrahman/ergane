@@ -4,6 +4,7 @@ import stat
 from pathlib import Path
 
 import pytest
+from prompt_toolkit.formatted_text import fragment_list_to_text, to_formatted_text
 
 from ergane.builtin._paths import PathError
 from ergane.builtin.writes import _preview_edit, _preview_write, edit_file, write_file
@@ -376,6 +377,85 @@ class TestThePreviews:
 
 
 class TestTheQuestion:
+    def test_a_long_edit_is_summarized_by_its_file_and_lines(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+    ):
+        monkeypatch.setenv("COLUMNS", "100")
+        # The change is in the middle, which cutting the texts would leave out.
+        old = "x" * 60 + " 3 " + "y" * 60
+        (tmp_path / "f.py").write_text(f"{old}\nsame\n")
+        questions: list[str] = []
+
+        def choose(question, options):
+            questions.append(fragment_list_to_text(to_formatted_text(question)))
+            return "y"
+
+        console = Console()
+        console.choose = choose
+        arguments = {"path": "f.py", "old_text": old, "new_text": old.replace("3", "4")}
+
+        console.confirm(edit_file, json.dumps(arguments))
+
+        assert questions == ['Allow edit_file {"path": "f.py"} (+1 -1)?']
+        assert capsys.readouterr().out == "▸ edit_file  path=f.py (+1 -1)  allowed\n"
+
+    def test_replacing_every_match_is_said_in_the_summary(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv("COLUMNS", "100")
+        (tmp_path / "f.py").write_text("a\nb\na\n")
+        prompts: list[str] = []
+        monkeypatch.setattr("builtins.input", lambda p: prompts.append(p) or "n")
+        arguments = {
+            "path": "f.py",
+            "old_text": "a",
+            "new_text": "c" * 200,
+            "replace_all": True,
+        }
+
+        Console().confirm(edit_file, json.dumps(arguments))
+
+        assert prompts == [
+            'Allow edit_file {"path": "f.py", "replace_all": true} (+2 -2)? [y/N/a/?] '
+        ]
+
+    def test_a_long_new_file_is_summarized(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setenv("COLUMNS", "100")
+        prompts: list[str] = []
+        monkeypatch.setattr("builtins.input", lambda p: prompts.append(p) or "n")
+
+        Console().confirm(
+            write_file, json.dumps({"path": "n.txt", "content": "line\n" * 50})
+        )
+
+        assert prompts == ['Allow write_file {"path": "n.txt"} (+50 -0)? [y/N/a/?] ']
+
+    def test_arguments_that_fit_are_asked_about_as_they_are(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv("COLUMNS", "100")
+        prompts: list[str] = []
+        monkeypatch.setattr("builtins.input", lambda p: prompts.append(p) or "n")
+        arguments = json.dumps({"path": "n.txt", "content": "short"})
+
+        Console().confirm(write_file, arguments)
+
+        assert prompts == [f"Allow write_file {arguments}? [y/N/a/?] "]
+
+    def test_a_long_change_to_no_line_shows_the_arguments(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv("COLUMNS", "100")
+        (tmp_path / "a.txt").write_bytes(b"line\n" * 50)
+        prompts: list[str] = []
+        monkeypatch.setattr("builtins.input", lambda p: prompts.append(p) or "n")
+
+        Console().confirm(
+            write_file, json.dumps({"path": "a.txt", "content": "line\r\n" * 50})
+        )
+
+        assert '"content": ' in prompts[0] and "(+" not in prompts[0]
+
     def test_the_user_can_see_the_change_before_it_is_allowed(
         self, tmp_path: Path, capsys
     ):

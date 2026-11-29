@@ -174,6 +174,12 @@ the question as well as when the user asks, and must change nothing. It must rai
 the call cannot work: the user is then not asked, and the model reads the error as the
 result of its call. `write_file` and `edit_file` show a diff this way.
 
+A diff's arguments are mostly the long texts, which a one-line question cannot show. A
+tool whose preview is a diff may name the arguments that say what it changes
+(`brief=("path",)`): when the arguments do not fit, the question shows those and the
+number of lines the diff adds and removes, as in
+`Allow save {"path": "notes.txt"} (+3 -1)?`.
+
 ## Testing it
 
 A `Tool` is called with the JSON text the model would send, and never raises:

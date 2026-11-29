@@ -105,6 +105,10 @@ class Tool:
     # nothing and may raise (the console says so). None: the arguments are all there is
     # to show.
     preview: Callable[[str], str] | None = None
+    # For a tool whose preview is a diff: the parameters that say what a call changes.
+    # When the arguments are too long for the question, it shows these and the number
+    # of lines the diff adds and removes.
+    brief: tuple[str, ...] = ()
 
     @classmethod
     def from_function(
@@ -112,6 +116,7 @@ class Tool:
         function: Callable[..., str | ToolOutput],
         read_only: bool = True,
         preview: Callable[..., str] | None = None,
+        brief: tuple[str, ...] = (),
     ) -> Tool:
         """Describe a function as a tool.
 
@@ -123,6 +128,7 @@ class Tool:
                 what the call would change, as text for the user to read before
                 allowing it (a diff, say). It must change nothing, and raise if the
                 call cannot work: the user is then not asked.
+            brief: See `Tool.brief`.
 
         Returns:
             The tool.
@@ -159,6 +165,9 @@ class Tool:
                     f"Tool {name}: parameter {param_name!r} needs a type annotation"
                 )
 
+        if unknown := set(brief) - set(inspect.signature(function).parameters):
+            raise TypeError(f"Tool {name}: brief names no parameter: {sorted(unknown)}")
+
         # Validating JSON against a function's signature calls the function.
         arguments = TypeAdapter[str](function)  # pyright: ignore[reportArgumentType]
         parameters = arguments.json_schema(schema_generator=_NoTitles)
@@ -181,6 +190,7 @@ class Tool:
                 if preview
                 else None
             ),
+            brief=brief,
         )
 
     def param(self) -> FunctionToolParam:
@@ -242,7 +252,10 @@ class Tool:
 def tool(function: Callable[..., str | ToolOutput], /) -> Tool: ...
 @overload
 def tool(
-    *, read_only: bool = True, preview: Callable[..., str] | None = None
+    *,
+    read_only: bool = True,
+    preview: Callable[..., str] | None = None,
+    brief: tuple[str, ...] = (),
 ) -> Callable[[Callable[..., str | ToolOutput]], Tool]: ...
 def tool(
     function: Callable[..., str | ToolOutput] | None = None,
@@ -250,6 +263,7 @@ def tool(
     *,
     read_only: bool = True,
     preview: Callable[..., str] | None = None,
+    brief: tuple[str, ...] = (),
 ) -> Tool | Callable[[Callable[..., str | ToolOutput]], Tool]:
     """Make a function a tool: `@tool`, or `@tool(read_only=False)`.
 
@@ -263,6 +277,7 @@ def tool(
         read_only: Whether the tool only reads (default True).
         preview: What the user may ask to see before allowing a call (see
             `Tool.from_function`).
+        brief: See `Tool.brief`.
 
     Returns:
         The Tool, or a decorator that returns it.
@@ -273,7 +288,7 @@ def tool(
     """
 
     def make(function: Callable[..., str | ToolOutput]) -> Tool:
-        return Tool.from_function(function, read_only, preview)
+        return Tool.from_function(function, read_only, preview, brief)
 
     return make if function is None else make(function)
 

@@ -14,20 +14,22 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ### Changed
 
-- An edit or write that cannot be made is no longer asked about: the model is told why.
-- "Show the change" prints the whole diff; before, it stopped after 120 lines.
 - `/context` shows the history's reasoning on a line of its own, since a server may not
   count it (Ollama does not count the reasoning of earlier turns).
+- An edit or write that cannot be made is no longer asked about: the model is told why.
+- "Show the change" prints the whole diff; before, it stopped after 120 lines.
+- When the arguments of `write_file` or `edit_file` do not fit the question, it names
+  the file and counts the lines added and removed, instead of cutting the texts.
 - A call to a tool that does not exist, or with invalid arguments, is followed by a
   line saying that it was not run; before, it looked like a call that ran without
   asking.
 
 ### Fixed
 
-- "Show the change" no longer says "No change" for a write that only changes line
-  endings or the final newline.
 - The context total no longer drops too low, even below zero, after a turn with long
   reasoning, which made summarizing start late.
+- "Show the change" no longer says "No change" for a write that only changes line
+  endings or the final newline.
 - A call's line that is too wide cuts the long values first, so the path of the file
   in an edit's question is no longer shortened while its text can be.
 - `run_command` runs in the working directory when the model gives an empty `cwd`,

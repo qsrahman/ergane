@@ -226,8 +226,10 @@ invalid`, since the first looks like that of a call that ran.
   `edit_file` do, and the menu's "Show the change" option prints the whole diff of exactly
   the edit that would be made. A call whose preview raises, such as an edit whose text is
   not in the file, is not asked about: it prints `Not run: it would fail`, and the model
-  reads the error. The other built-ins that ask are
-  `run_command`, `web_fetch` and `web_search`; `read_file` only reads.
+  reads the error. When the arguments of such a tool's call do not fit the line, the
+  question shows its `Tool.brief` arguments and the diff's line counts, `(+3 -1)`. The
+  other built-ins that ask are `run_command`, `web_fetch` and `web_search`; `read_file`
+  only reads.
 - **Read-only calls that follow one another run at the same time**, each on a thread of its
   own (at most `MAX_PARALLEL_CALLS`, 8): they change nothing, so they cannot depend on one
   another, and a batch takes as long as its slowest call, not the sum. Any other call is a

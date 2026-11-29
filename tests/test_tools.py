@@ -522,6 +522,18 @@ class TestPreview:
         assert plain.foreseen_failure(arguments) is None
         assert shown.foreseen_failure(arguments) is None
 
+    def test_the_decorator_takes_the_brief_parameters(self):
+        @tool(read_only=False, preview=self.show, brief=("path",))
+        def save(path: str, text: str) -> str:
+            """Save text."""
+            return path
+
+        assert save.brief == ("path",)
+
+    def test_a_brief_that_names_no_parameter_is_a_mistake(self):
+        with pytest.raises(TypeError, match="brief names no parameter"):
+            Tool.from_function(self.save, read_only=False, brief=("paht",))
+
     def test_a_preview_changes_nothing_about_the_definition_the_model_sees(self):
         plain = Tool.from_function(self.save, read_only=False)
         with_preview = Tool.from_function(self.save, read_only=False, preview=self.show)

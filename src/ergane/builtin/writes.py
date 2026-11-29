@@ -163,7 +163,7 @@ def _preview_edit(
     return _diff(before, after, path)
 
 
-@tool(read_only=False, preview=_preview_write)
+@tool(read_only=False, preview=_preview_write, brief=("path",))
 def write_file(
     path: File,
     content: Annotated[
@@ -179,7 +179,7 @@ def write_file(
     return f"{'Overwrote' if existed else 'Created'} {path} ({lines} lines)"
 
 
-@tool(read_only=False, preview=_preview_edit)
+@tool(read_only=False, preview=_preview_edit, brief=("path", "replace_all"))
 def edit_file(
     path: File,
     old_text: Annotated[
