@@ -10,10 +10,11 @@ change it:
 - A turn has no cap on its model calls. A model that repeats the same tool step is
   told in the instructions, then stopped (`loops.py`); the context budget bounds each
   request, and Ctrl-C ends a turn.
-- A turn is saved whole or not at all, with one exception: once a round has
+- A turn becomes history whole or not at all, with one exception: once a round has
   completed (tools may have had effects, and the model must know), a failure, Ctrl-C
   or a stop by the loop guard keeps the turn with a closing note. A failure in the first
-  round saves nothing.
+  round saves nothing. What `on_progress` reports while a turn runs is for the disk
+  only, in case the process ends; it never changes the history.
 - A reply cut off by the output limit never has its calls run: arguments that were cut
   short can still parse.
 - A stream that breaks before any text is shown is sent again (`STREAM_RETRIES`, in
@@ -188,6 +189,7 @@ class _Callbacks:
     on_call: Callable[[str, str], None]
     confirm: Callable[[Tool, str], bool | Literal["always"]]
     on_todos: Callable[[str], None]
+    on_progress: Callable[[ResponseInputParam], None]
 
 
 @dataclass
@@ -265,6 +267,7 @@ class Agent:
         ] = lambda tool, arguments: False,
         on_call: Callable[[str, str], None] = lambda name, arguments: None,
         on_todos: Callable[[str], None] = lambda report: None,
+        on_progress: Callable[[ResponseInputParam], None] = lambda items: None,
     ) -> None:
         """Send one user message, passing the reply text to on_text.
 
@@ -299,6 +302,10 @@ class Agent:
                 found. The `todo` tool's call is not shown either: `on_todos` is.
             on_todos: Called with `TodoList.report()` after a round that changed the
                 model's checklist, for the user to follow it.
+            on_progress: Called before each request with the history as it would be
+                if the turn went no further, closed with a note that says it is
+                unfinished, to be saved in case the process ends. The conversation
+                itself does not change until the turn ends.
 
         Raises:
             TurnError: If the response is incomplete, failed, refused or has no
@@ -310,7 +317,7 @@ class Agent:
                 (see above) before any of these is raised.
             KeyboardInterrupt: On Ctrl-C, after the turn is kept (see above).
         """
-        io = _Callbacks(on_text, on_notice, on_call, confirm, on_todos)
+        io = _Callbacks(on_text, on_notice, on_call, confirm, on_todos, on_progress)
         self.compactor.compact_if_due(
             self.request_tokens()
             + estimate_tokens({"role": "user", "content": prompt}),
@@ -378,6 +385,8 @@ class Agent:
         """
         while True:
             try:
+                # Here, so that Ctrl-C during the save ends the turn like any other.
+                self._report_progress(turn, io)
                 response = self.responder.send(
                     turn.items,
                     self._instructions(turn.loop_note),
@@ -532,6 +541,17 @@ class Agent:
             turn.loop_note = loop_note(repeats)
         else:
             turn.loop_note = ""
+
+    def _report_progress(self, turn: _Turn, io: _Callbacks) -> None:
+        """Pass `on_progress` the history as it would be if the turn ended here."""
+        done = f" after {turn.rounds} model calls" if turn.rounds else ""
+        note = (
+            f"[Unfinished: ergane ended during this turn{done}. There is no reply, "
+            "and a call that is not shown here may still have run.]"
+        )
+        io.on_progress(
+            self.context.kept([*turn.items, {"role": "assistant", "content": note}])
+        )
 
     def _keep_stopped_turn(
         self, items: ResponseInputParam, rounds: int, reason: str

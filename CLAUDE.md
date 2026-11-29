@@ -145,9 +145,11 @@ What must stay true:
 - **The history changes in five places only:** `Context.save_turn`, `undo` (which
   `rewind` uses), `reset`, `compact` and `restore` (a saved session replacing it). Each
   adds one to `Context.revision`, which `Repl.save_session` compares to know that the
-  conversation changed. A turn is saved with its reply or not at all,
-  apart from the exceptions in `agent.py`'s docstring. User and assistant messages
-  alternate; the summary is kept apart (`Context.summary`), put first in each request as
+  conversation changed. A turn becomes history with its reply or not at all,
+  apart from the exceptions in `agent.py`'s docstring. While it runs, `on_progress`
+  gives `Repl.save_progress` the turn closed with a note, for the file only: what is
+  saved when the turn ends replaces it, or removes a file made for a turn that left
+  nothing. User and assistant messages alternate; the summary is kept apart (`Context.summary`), put first in each request as
   a `user` message framed as notes, never as instructions, since it is written from text
   that may hold a web page's orders.
 - **No lone surrogate leaves the program:** `without_surrogates` is applied to
@@ -183,7 +185,8 @@ What must stay true:
   latest round's, and fails only when even that does not fit; the turn is then kept with
   a note and its results dropped, like any turn after a completed round.
 - **The agent prints nothing.** What the user should see goes through `on_text`,
-  `on_notice`, `on_call` or `confirm`, and the console prints it through `_emit`.
+  `on_notice`, `on_call`, `on_todos` or `confirm`, and the console prints it through
+  `_emit`.
 - **Credentials, programs and sessions come only from the user's own files:** no config,
   `.env`, server list or saved session is read from the working directory. A session is
   played back as the model's own words, so one that a project shipped could give orders

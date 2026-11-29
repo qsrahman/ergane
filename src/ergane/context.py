@@ -151,6 +151,32 @@ class Context:
             start = turn_start
         return [*summary, *items[start:]], start > 0
 
+    def _without_summary(self, items: ResponseInputParam) -> ResponseInputParam:
+        """The items without the summary at their front, which is kept apart."""
+        summary = self.summary_message()
+        if summary and items[: len(summary)] == summary:
+            return items[len(summary) :]
+        return items
+
+    def kept(self, items: ResponseInputParam) -> ResponseInputParam:
+        """What `save_turn` would make the history of these items: all of the newest
+        turn, and the messages of the turns before it. The history is not changed.
+
+        Args:
+            items: What `save_turn` takes.
+        """
+        items = self._without_summary(items)
+        turn = max(
+            (i for i, item in enumerate(items) if _is_user_message(item)),
+            default=0,
+        )
+        earlier = [
+            item
+            for item in items[:turn]
+            if not (isinstance(item, dict) and item.get("type") in _TOOL_WORK)
+        ]
+        return [*earlier, *items[turn:]]
+
     def save_turn(
         self,
         items: ResponseInputParam,
@@ -174,19 +200,8 @@ class Context:
                 off, since that is no longer sent.
             model: The model whose server counted, which the count holds for.
         """
-        summary = self.summary_message()
-        if summary and items[: len(summary)] == summary:
-            items = items[len(summary) :]  # it is kept apart, not as an item
-        turn = max(
-            (i for i, item in enumerate(items) if _is_user_message(item)),
-            default=0,
-        )
-        earlier = [
-            item
-            for item in items[:turn]
-            if not (isinstance(item, dict) and item.get("type") in _TOOL_WORK)
-        ]
-        self.items = [*earlier, *items[turn:]]
+        items = self._without_summary(items)
+        self.items = self.kept(items)
         self.last_saved = True
         self.counted_model = model
         if counted is None:

@@ -1,4 +1,5 @@
-"""The input loop: reads prompts, dispatches slash commands, runs turns.
+"""The input loop: reads prompts, dispatches slash commands, runs turns, and saves the
+conversation, during a turn and after it.
 
 The line editor and its menus are `terminal.py`. With input or output redirected there
 is no session and `input()` reads.
@@ -8,6 +9,7 @@ from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
 
+from openai.types.responses import ResponseInputParam
 from prompt_toolkit import PromptSession
 
 from ergane.agent import Agent
@@ -70,7 +72,10 @@ class Repl:
         self.store = store
         # What the conversation is saved as, once it is; None before, and after /reset.
         self.saved: SessionInfo | None = None
-        self._saved_revision = agent.context.revision
+        # The revision the file holds; None while it holds a turn that is running.
+        self._saved_revision: int | None = agent.context.revision
+        # Whether the file was made for a running turn, which may leave no history.
+        self._provisional = False
 
     def run(self, resume: SavedSession | None = None) -> None:
         """Read and handle prompts until the user quits.
@@ -138,23 +143,55 @@ class Repl:
         context = self.agent.context
         if self.store is None or context.revision == self._saved_revision:
             return True
-        if not context.items and context.summary is None and self.saved is None:
-            self._saved_revision = context.revision  # there is nothing to save
-            return True
+        empty = not context.items and context.summary is None
         try:
-            self.saved = self.store.save(
-                self.saved,
-                context.summary,
-                as_dicts(context.items),
-                self.agent.config.model,
-            )
+            if empty and self._provisional and self.saved is not None:
+                # The turn it was made for left nothing.
+                self.store.delete(self.saved)
+                self.saved = None
+            elif not (empty and self.saved is None):
+                self.saved = self._write(context.items)
         except OSError as exc:
             # The revision stays behind, so the next save tries again rather than
             # treating a failed write as saved.
             self.console.notice(f"Could not save the session: {exc}", "warning")
             return False
         self._saved_revision = context.revision
+        self._provisional = False
         return True
+
+    def save_progress(self, items: ResponseInputParam) -> None:
+        """Save a turn that is running, so that it is not lost if the process ends.
+        `save_session` writes the history over it when the turn is over, whether or
+        not the turn became part of it.
+
+        Args:
+            items: What `Agent.run_turn` reports to `on_progress`.
+        """
+        if self.store is None:
+            return
+        new = self.saved is None
+        try:
+            self.saved = self._write(items)
+        except OSError:
+            # Not told: `save_session` saves when the turn ends, and tells then.
+            return
+        self._provisional = self._provisional or new
+        self._saved_revision = None
+
+    def _write(self, items: ResponseInputParam) -> SessionInfo:
+        """Write items, with the summary, as the session the conversation is.
+
+        Raises:
+            OSError: If the file cannot be written.
+        """
+        assert self.store is not None
+        return self.store.save(
+            self.saved,
+            self.agent.context.summary,
+            as_dicts(items),
+            self.agent.config.model,
+        )
 
     def restore(self, saved: SavedSession) -> str:
         """Continue a saved session in place of the conversation there is, which is
@@ -166,6 +203,7 @@ class Repl:
         """
         self.agent.restore(saved.items, saved.summary)
         self.saved = saved.info
+        self._provisional = False
         self._saved_revision = self.agent.context.revision  # it is what is on disk
         info = saved.info
         turns = f"{info.turns} turn{'s' if info.turns != 1 else ''}"
@@ -258,6 +296,7 @@ class Repl:
                 confirm=console.confirm,
                 on_call=console.call,
                 on_todos=console.todos,
+                on_progress=self.save_progress,
             )
         except TurnError as exc:
             console.notice(str(exc), "error")

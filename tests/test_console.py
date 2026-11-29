@@ -58,6 +58,7 @@ class TestSanitize:
             confirm=None,
             on_call=None,
             on_todos=None,
+            on_progress=None,
         ) -> None:
             raise TurnError("Response failed: \x1b[2Jboom")
 

@@ -25,6 +25,7 @@ line, because lines move. Everything is in [`src/ergane/`](src/ergane/).
        Context.begin_turn: summary + history + prompt ◄───┤
                                                           │
                        ┌──────────────────────────────────┤   until the model answers
+                       │  on_progress       the turn so far is saved, in case the process ends
                        │  Responder.send    one request; the reply text streams to the screen
                        │  response_problem  failed, incomplete or empty? ──► stop and report it
                        │                    (calls cut off by the output limit are answered, not run)
@@ -37,8 +38,9 @@ line, because lines move. Everything is in [`src/ergane/`](src/ergane/).
                        Context.save_turn (or nothing), then a TurnError becomes one notice line
 ```
 
-The agent does no terminal I/O. Everything you see passes through five callbacks
-that `Repl.ask` hands it, which are methods of `Console`:
+The agent does no terminal I/O. Everything you see passes through callbacks
+that `Repl.ask` hands it. Five are methods of `Console` (a sixth, `on_progress`, is
+`Repl.save_progress`, which prints nothing; see §7):
 
 | Callback    | Is                | Carries                                                       |
 |-------------|-------------------|---------------------------------------------------------------|
@@ -322,6 +324,15 @@ A save that fails leaves the revision as not saved, so the next prompt or the wa
 tries again, and `/reset` and `/sessions` call `save_session` first: they replace the
 conversation only if it says that nothing is left to save.
 
+A turn that is running is saved too. Before each request the agent passes `on_progress`
+what `Context.kept` would make of the turn so far, closed with an assistant note
+(`[Unfinished: ergane ended during this turn …]`), and `Repl.save_progress` writes it.
+The history does not change. The file now differs from it, so `save_progress` forgets
+the saved revision and `save_session` writes the history when the turn ends, whatever
+became of the turn; a file that was made for a turn that left nothing is removed. A
+failure of these saves is not told: the one at the end tells it. If the process ends
+mid-turn, `--resume` gives the file as it is: a call that was running has no record.
+
 `--resume` and `/sessions` go the other way: `Repl.restore` hands the saved items and
 summary to `Context.restore`, which leaves the history as `save_turn` would have, with
 the last prompt known, so `/retry` and `/undo` work on it. What the server counted
@@ -334,6 +345,7 @@ of the earlier conversation is forgotten, and what the user allowed is not saved
 | the model answers                                     | yes, the whole turn     | the reply                                                     |
 | the reply is cut off after some text                  | yes, the partial reply  | the text, then `[Response incomplete: REASON]`                |
 | the output limit cuts off a reply that calls tools (twice in a row at most) | if a later try works, as usual | `[The reply hit the output limit; its tool calls were not run]`, and the turn goes on |
+| ergane is killed or its terminal closes mid-turn      | the turn up to the last request, with a note | nothing; `--resume` continues from it |
 | incomplete with no text, `failed`, other status       | no, unless a round already ran (see below) | the matching notice from §4                |
 | refused, or no text                                   | no, unless a round already ran | `[Refused: …]`, `[No text in response]`                |
 | the stream breaks before any text: tried again, twice at most | if a try works, as usual | `[… trying again (1 of 2)]`, then the reply |
@@ -415,8 +427,9 @@ their text is printed when output is redirected or `NO_COLOR` is set.
 
 ## 11. What must stay true
 
-- **User and assistant messages alternate** in the saved history. A turn is saved
-  with its reply or not at all.
+- **User and assistant messages alternate** in the saved history. A turn becomes
+  history with its reply or not at all (§8 lists the exceptions); the file of a turn
+  that is running ends with a note in the reply's place.
 - **Every call has its output** before anything is sent or saved, and an output never
   outlives its call.
 - **The history changes in five places only:** `save_turn`, `undo` (which `rewind`
@@ -430,7 +443,7 @@ their text is printed when output is redirected or `NO_COLOR` is set.
 - **The todo tool is offered only with another tool,** and its list reaches the
   instructions only then, so a chat with no tools never mentions one.
 - **The agent prints nothing.** If a new message is for the user, it goes through one
-  of the five callbacks.
+  of the callbacks.
 
 ## An example
 

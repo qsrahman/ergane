@@ -1,5 +1,8 @@
 """Sessions saved to disk: one file per conversation, kept for the working directory.
 
+A session holds the conversation as it was after the last turn or, while a turn runs
+(or if the process ended during one), the turn so far closed with a note.
+
 A session is saved in the user's own state directory, as
 `sessions/<directory>/<id>.jsonl`, never in the working directory: it is played back to
 the model as what the model said and what its tools returned, so a file that a project
@@ -220,6 +223,14 @@ class SessionStore:
                 (self.directory / f"{old.id}.jsonl").unlink(missing_ok=True)
         self._remove_leftovers()
         return info
+
+    def delete(self, info: SessionInfo) -> None:
+        """Remove a session that was saved; one that is gone already is no error.
+
+        Raises:
+            OSError: If the file cannot be removed.
+        """
+        (self.directory / f"{info.id}.jsonl").unlink(missing_ok=True)
 
     def _remove_leftovers(self) -> None:
         """Remove old temporary files; each can hold a whole conversation."""

@@ -15,7 +15,12 @@ from ergane.repl import Repl
 from ergane.sessions import SessionStore
 from ergane.tools import Tool
 from fake_api import REFUSAL, STREAM_ERROR, TEXT
-from helpers import make_config, make_context, run_repl
+from helpers import make_config, make_context, run_repl, tool_with
+
+
+def read_notes(path: str) -> str:
+    """Read a text file."""
+    return f"contents of {path}"
 
 
 class TestRepl:
@@ -38,6 +43,7 @@ class TestRepl:
                 confirm=None,
                 on_call=None,
                 on_todos=None,
+                on_progress=None,
             ) -> None:
                 prompts.append(prompt)
                 if turn:
@@ -95,7 +101,9 @@ class TestRepl:
     ):
         agent = Agent(make_config())
 
-        def turn(prompt: str, on_text, on_notice, confirm, on_call, on_todos) -> None:
+        def turn(
+            prompt: str, on_text, on_notice, confirm, on_call, on_todos, **_
+        ) -> None:
             on_text("line\n")
 
         monkeypatch.setattr(agent, "run_turn", turn)
@@ -108,7 +116,9 @@ class TestRepl:
     ):
         agent = Agent(make_config())
 
-        def turn(prompt: str, on_text, on_notice, confirm, on_call, on_todos) -> None:
+        def turn(
+            prompt: str, on_text, on_notice, confirm, on_call, on_todos, **_
+        ) -> None:
             on_text("partial")
             raise KeyboardInterrupt
 
@@ -330,6 +340,11 @@ class TestSessions:
     def store(self, tmp_path) -> SessionStore:
         return SessionStore(tmp_path / "state" / "sessions", tmp_path)
 
+    @pytest.fixture
+    def no_progress(self, monkeypatch):
+        """Save only when a prompt is done, for the tests that count the saves."""
+        monkeypatch.setattr(Repl, "save_progress", lambda self, items: None)
+
     def test_a_prompt_is_saved_when_it_is_handled(self, monkeypatch, make_agent, store):
         run_repl(
             monkeypatch, make_agent(STREAMING=False), ["hello", "/exit"], store=store
@@ -428,6 +443,7 @@ class TestSessions:
         assert out.count("[Could not save the session: disk full]") == 3
         assert out.count(TEXT) == 2
 
+    @pytest.mark.usefixtures("no_progress")
     def test_a_save_that_fails_is_tried_again_at_the_next_prompt(
         self, monkeypatch, make_agent, store, capsys
     ):
@@ -455,6 +471,7 @@ class TestSessions:
         assert attempts == 2
         assert [s.title for s in store.sessions()] == ["one"]
 
+    @pytest.mark.usefixtures("no_progress")
     def test_a_save_that_fails_is_tried_again_on_the_way_out(
         self, monkeypatch, make_agent, store, capsys
     ):
@@ -506,6 +523,7 @@ class TestSessions:
             for info in store.sessions()
         }
 
+    @pytest.mark.usefixtures("no_progress")
     def test_reset_saves_what_could_not_be_saved_before_it_forgets_it(
         self, monkeypatch, make_agent, store
     ):
@@ -517,6 +535,7 @@ class TestSessions:
         assert self.prompts_on_disk(store) == {"one": ["one", "two"]}
         assert agent.context.items == []
 
+    @pytest.mark.usefixtures("no_progress")
     def test_reset_keeps_a_conversation_that_cannot_be_saved(
         self, monkeypatch, make_agent, store, capsys
     ):
@@ -529,6 +548,7 @@ class TestSessions:
         assert "[History kept, since it could not be saved]" in capsys.readouterr().out
         assert agent.has_conversation
 
+    @pytest.mark.usefixtures("no_progress")
     def test_switching_saves_what_could_not_be_saved_before_it_forgets_it(
         self, monkeypatch, make_agent, store
     ):
@@ -550,6 +570,7 @@ class TestSessions:
 
         assert self.prompts_on_disk(store) == {"old": ["old"], "new": ["new"]}
 
+    @pytest.mark.usefixtures("no_progress")
     def test_choosing_the_current_session_keeps_what_could_not_be_saved(
         self, monkeypatch, make_agent, store
     ):
@@ -567,6 +588,7 @@ class TestSessions:
             "two",
         ]
 
+    @pytest.mark.usefixtures("no_progress")
     def test_switching_is_refused_while_the_conversation_cannot_be_saved(
         self, monkeypatch, make_agent, store, capsys
     ):
@@ -589,6 +611,155 @@ class TestSessions:
         assert [i["content"] for i in agent.context.items if i["role"] == "user"] == [
             "new"
         ]
+
+    @staticmethod
+    def watch(agent: Agent, store: SessionStore) -> list[list[dict]]:
+        """What is on disk at each request: the items of the newest session, if any."""
+        seen: list[list[dict]] = []
+        send = agent.responder.send
+
+        def look(*args, **kwargs):
+            saved = store.latest()
+            seen.append(saved.items if saved else [])
+            return send(*args, **kwargs)
+
+        agent.responder.send = look
+        return seen
+
+    def test_a_turn_is_on_disk_while_it_runs_and_its_reply_replaces_it(
+        self, monkeypatch, make_agent, store
+    ):
+        agent = make_agent(tools=[tool_with(read_notes)], STREAMING=False)
+        seen = self.watch(agent, store)
+
+        run_repl(monkeypatch, agent, ["tool_call", "/exit"], store=store)
+
+        first, second = seen
+        assert [i.get("role") for i in first] == ["user", "assistant"]
+        assert first[1]["content"].startswith("[Unfinished: ergane ended")
+        assert [i.get("type") or i["role"] for i in second] == [
+            "user",
+            "function_call",
+            "function_call_output",
+            "assistant",
+        ]
+        assert "after 1 model calls" in second[-1]["content"]
+        [info] = store.sessions()
+        assert store.load(info.id).items[-1] == {"role": "assistant", "content": TEXT}
+
+    def test_a_turn_that_was_cut_off_by_a_crash_can_be_resumed(
+        self, monkeypatch, make_agent, fake_server, store
+    ):
+        agent = make_agent(tools=[tool_with(read_notes)], STREAMING=False)
+        send = agent.responder.send
+
+        def die_in_the_second(*args, **kwargs):
+            if fake_server.requests:
+                raise SystemExit("killed")
+            return send(*args, **kwargs)
+
+        agent.responder.send = die_in_the_second
+        with pytest.raises(SystemExit):
+            run_repl(monkeypatch, agent, ["tool_call"], store=store)
+
+        again = make_agent(STREAMING=False)
+        run_repl(
+            monkeypatch, again, ["hi", "/exit"], store=store, resume=store.latest()
+        )
+
+        sent = fake_server.requests[-1]["input"]
+        assert [i.get("type") or i["role"] for i in sent] == [
+            "user",
+            "function_call",
+            "function_call_output",
+            "assistant",
+            "user",
+        ]
+
+    @pytest.mark.parametrize("stop", ["http_error", "interrupt"])
+    def test_a_first_prompt_that_gets_no_answer_leaves_no_session(
+        self, monkeypatch, make_agent, store, stop
+    ):
+        agent = make_agent(STREAMING=False)
+        seen: list[int] = []
+        if stop == "interrupt":
+
+            def interrupt(*args, **kwargs):
+                seen.append(len(store.sessions()))
+                raise KeyboardInterrupt
+
+            agent.responder.send = interrupt
+
+        run_repl(monkeypatch, agent, [stop, "/exit"], store=store)
+
+        assert seen in ([], [1])  # it was there while the turn ran
+        assert list(store.directory.iterdir()) == []
+
+    def test_a_prompt_that_gets_no_answer_leaves_the_session_as_it_was(
+        self, monkeypatch, make_agent, store
+    ):
+        agent = make_agent(STREAMING=False)
+        seen = self.watch(agent, store)
+
+        run_repl(monkeypatch, agent, ["one", "http_error", "/exit"], store=store)
+
+        assert [i["content"] for i in seen[1]][2] == "http_error"
+        assert self.prompts_on_disk(store) == {"one": ["one"]}
+
+    def test_a_new_session_after_one_that_got_no_answer_is_kept_when_undone(
+        self, monkeypatch, make_agent, store
+    ):
+        # A session that history was saved in is not removed for being emptied.
+        agent = make_agent(STREAMING=False)
+
+        run_repl(
+            monkeypatch,
+            agent,
+            ["http_error", "one", "/undo", "http_error", "/exit"],
+            store=store,
+        )
+
+        [info] = store.sessions()
+        assert store.load(info.id).items == []
+
+    def test_a_failure_during_a_turn_is_told_once_when_the_turn_ends(
+        self, monkeypatch, make_agent, store, capsys
+    ):
+        def fail(*args, **kwargs):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(store, "save", fail)
+        agent = make_agent(tools=[tool_with(read_notes)], STREAMING=False)
+
+        run_repl(monkeypatch, agent, ["tool_call", EOFError()], store=store)
+
+        out = capsys.readouterr().out
+        # After the prompt and on the way out; nothing from the two requests.
+        assert out.count("[Could not save the session: disk full]") == 2
+        assert TEXT in out
+
+    def test_a_session_that_cannot_be_removed_is_tried_again(
+        self, monkeypatch, make_agent, store, capsys
+    ):
+        real_delete = store.delete
+        attempts = itertools.count(1)
+
+        def delete(info):
+            if next(attempts) == 1:
+                raise OSError("busy")
+            real_delete(info)
+
+        monkeypatch.setattr(store, "delete", delete)
+
+        run_repl(
+            monkeypatch,
+            make_agent(STREAMING=False),
+            ["http_error", "/exit"],
+            store=store,
+        )
+
+        assert "[Could not save the session: busy]" in capsys.readouterr().out
+        assert store.sessions() == []
 
     def test_a_resumed_session_is_the_conversation_and_goes_on_being_saved(
         self, monkeypatch, make_agent, fake_server, store, capsys

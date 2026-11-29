@@ -1980,3 +1980,68 @@ class TestCutOffCalls:
         assert ran == []
         assert len(fake_server.requests) == 1
         assert agent.context.items == []
+
+
+class TestProgress:
+    """What `on_progress` reports while a turn runs."""
+
+    def test_each_request_reports_the_turn_so_far_closed_with_a_note(self, make_agent):
+        agent = make_agent(tools=[tool_with(read_notes)])
+        reports: list[list] = []
+        histories: list[int] = []
+
+        def on_progress(items):
+            reports.append(list(items))
+            histories.append(len(agent.context.items))
+
+        agent.run_turn("tool_call", on_progress=on_progress)
+        agent.run_turn("hi", on_progress=on_progress)
+
+        first, second, later = reports
+        assert first[0] == {"role": "user", "content": "tool_call"}
+        assert "before" not in first[1]["content"]
+        assert "model calls" not in first[1]["content"]
+        assert [i.get("type") or i["role"] for i in second] == [
+            "user",
+            "function_call",
+            "function_call_output",
+            "assistant",
+        ]
+        assert "after 1 model calls" in second[-1]["content"]
+        # The history changes only when a turn ends.
+        assert histories == [0, 0, 4]
+        # As saved: the tool work of the turn before is gone.
+        assert [i.get("type") or i["role"] for i in later] == [
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+        ]
+
+    def test_the_summary_is_not_among_the_items(self, make_agent):
+        agent = make_agent()
+        agent.context.summary = "notes"
+        reports: list[list] = []
+
+        agent.run_turn("hi", on_progress=reports.append)
+
+        assert reports[0][0] == {"role": "user", "content": "hi"}
+
+    def test_ctrl_c_during_a_report_ends_the_turn_like_any_other(self, make_agent):
+        agent = make_agent(tools=[tool_with(read_notes)])
+        reports: list[list] = []
+
+        def interrupt_the_second(items):
+            reports.append(items)
+            if len(reports) == 2:
+                raise KeyboardInterrupt
+
+        with pytest.raises(KeyboardInterrupt):
+            agent.run_turn("tool_call", on_progress=interrupt_the_second)
+
+        assert "interrupted by the user" in agent.context.items[-1]["content"]
+
+
+def read_notes(path: str) -> str:
+    """Read a text file."""
+    return f"contents of {path}"

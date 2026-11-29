@@ -98,6 +98,14 @@ class TestSave:
         assert len(sources) == 2 and len(set(sources)) == 2
         assert all(source.parent == store.directory for source in sources)
 
+    def test_a_session_can_be_removed_and_removing_it_again_is_no_error(self, store):
+        kept, gone = save(store), save(store)
+
+        store.delete(gone)
+        store.delete(gone)
+
+        assert store.sessions() == [kept]
+
     def test_a_save_that_fails_leaves_no_temporary_file(self, store, monkeypatch):
         first = save(store)
         path = store.directory / f"{first.id}.jsonl"

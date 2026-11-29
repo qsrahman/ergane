@@ -12,6 +12,12 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ## [Unreleased]
 
+### Added
+
+- The conversation is saved while a turn runs, before each request to the model, so a
+  crash or a closed terminal no longer loses the turn; a session resumed after one ends
+  with a note that the turn is unfinished.
+
 ### Changed
 
 - A reply that reaches the model's output limit while it calls tools no longer ends the
