@@ -223,8 +223,8 @@ invalid`, since the first looks like that of a call that ran.
   supplies as `choose`, in `terminal.py`; Deny is first, so Enter denies); typed, anything but `y` and
   `a` is a no, and so is the end of input. Ctrl-C stops the turn (§8).
 - A tool may add a **preview** to the question (`Tool.preview`): `write_file` and
-  `edit_file` do, and the menu's "Show the change" option prints the diff of exactly the
-  edit that would be made, or says why it would fail. The other built-ins that ask are
+  `edit_file` do, and the menu's "Show the change" option prints the whole diff of exactly
+  the edit that would be made, or says why it would fail. The other built-ins that ask are
   `run_command`, `web_fetch` and `web_search`; `read_file` only reads.
 - **Read-only calls that follow one another run at the same time**, each on a thread of its
   own (at most `MAX_PARALLEL_CALLS`, 8): they change nothing, so they cannot depend on one

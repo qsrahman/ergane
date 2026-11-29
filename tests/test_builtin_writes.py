@@ -260,10 +260,11 @@ class TestThePreviews:
         assert text == "New file n.txt (2 lines):\n+one\n+two"
         assert not (tmp_path / "n.txt").exists()  # looking is not doing
 
-    def test_a_long_new_file_is_cut(self):
+    def test_a_long_new_file_is_shown_whole(self):
         text = _preview_write("n.txt", "\n".join(str(i) for i in range(500)))
 
-        assert "(500 lines)" in text and "[... 380 more lines]" in text
+        assert text.splitlines()[0] == "New file n.txt (500 lines):"
+        assert text.splitlines()[1:] == [f"+{i}" for i in range(500)]
 
     def test_an_overwrite_shows_a_diff(self, tmp_path: Path):
         (tmp_path / "a.txt").write_text("one\ntwo\nthree\n")
@@ -276,13 +277,27 @@ class TestThePreviews:
         assert "-two" in text and "+TWO" in text
         assert (tmp_path / "a.txt").read_text() == "one\ntwo\nthree\n"
 
-    def test_a_long_diff_is_cut_and_says_how_much_was_left(self, tmp_path: Path):
+    def test_a_long_diff_is_shown_whole(self, tmp_path: Path):
         (tmp_path / "a.txt").write_text("\n".join(f"old {i}" for i in range(300)))
 
         text = _preview_write("a.txt", "\n".join(f"new {i}" for i in range(300)))
 
-        assert len(text.splitlines()) == 121  # the limit, and the line that says so
-        assert text.splitlines()[-1].startswith("[... ") and "more lines]" in text
+        lines = text.splitlines()
+        assert "-old 299" in lines and lines[-1] == "+new 299"
+
+    @pytest.mark.parametrize("new", ["a\r\nb\r\n", "a\nb"])
+    def test_a_change_to_no_line_is_not_called_no_change(
+        self, new: str, tmp_path: Path
+    ):
+        (tmp_path / "a.txt").write_bytes(b"a\nb\n")
+
+        assert _preview_write("a.txt", new).startswith("No line changes")
+
+    def test_a_named_pipe_is_not_shown_as_a_new_file(self, tmp_path: Path):
+        os.mkfifo(tmp_path / "p")
+
+        with pytest.raises(ValueError, match="not a regular file"):
+            _preview_write("p", "x")
 
     def test_writing_the_same_content_says_so(self, tmp_path: Path):
         (tmp_path / "a.txt").write_text("same\n")

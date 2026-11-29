@@ -169,7 +169,7 @@ def save(path: str, text: str) -> str:
 ```
 
 The menu then always has a last option, "Show the change" (`?` at a typed question), which
-prints that text, and asks again. The preview runs only when the user asks, in the main
+prints that text, all of it, and asks again. The preview runs only when the user asks, in the main
 thread, and must change nothing. If it raises, the user is told, and the question stays.
 `write_file` and `edit_file` show a diff this way.
 

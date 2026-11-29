@@ -31,8 +31,6 @@ from ergane.tools import tool
 
 # A file bigger than this is not edited: it is not source, and it is read whole.
 _MAX_EDIT_BYTES = 10 * 1024 * 1024
-# What a preview shows of a long diff or a new file: the user reads it in a terminal.
-_PREVIEW_LINES = 120
 
 
 def _target(path: str) -> Path:
@@ -93,23 +91,20 @@ def _read_text(real: Path, shown: str) -> str:
         raise ValueError(f"Refusing to edit: {shown} is not valid UTF-8 text") from None
 
 
-def _cut(lines: list[str]) -> list[str]:
-    """The lines a preview shows: the first `_PREVIEW_LINES`, and how many are left."""
-    left = len(lines) - _PREVIEW_LINES
-    return lines[:_PREVIEW_LINES] + ([f"[... {left} more lines]"] if left > 0 else [])
-
-
 def _diff(before: str, after: str, shown: str) -> str:
-    """A unified diff of two texts, cut to what a terminal can show. The file is named
-    once, in a line that starts with `--- `, instead of by the `---` and `+++` pair: it
-    is the same file on both sides."""
+    """A unified diff of two texts, whole: the user asks to see what they are about to
+    allow, and a part of it is not that. The file is named once, in a line that starts
+    with `--- `, instead of by the `---` and `+++` pair: it is the same file on both
+    sides."""
     lines = list(
         difflib.unified_diff(before.splitlines(), after.splitlines(), n=2, lineterm="")
     )
     if not lines:
+        if before != after:
+            return "No line changes: only line endings or the final newline differ"
         return "No change: the file already has this content"
     # The first two lines are the `---` and `+++` of no file names: left out.
-    return "\n".join(_cut([f"--- {shown}", *lines[2:]]))
+    return "\n".join([f"--- {shown}", *lines[2:]])
 
 
 def _plan_edit(
@@ -129,8 +124,14 @@ def _plan_edit(
 
 
 def _preview_write(path: str, content: str) -> str:
-    """What `write_file` would do: a diff for a file that exists, else its start."""
+    """What `write_file` would do: a diff for a file that exists, else the new one.
+
+    Raises:
+        ValueError: If the file cannot be written (see also `_target`).
+    """
     real = _target(path)
+    if real.exists() and not real.is_file():
+        raise ValueError(f"Refusing to write: not a regular file: {path}")
     if real.is_file():
         size = real.stat().st_size
         if size > _MAX_EDIT_BYTES:
@@ -145,8 +146,8 @@ def _preview_write(path: str, content: str) -> str:
                 f"({real.stat().st_size:,} bytes)"
             )
     lines = content.splitlines()
-    start = _cut([f"+{line}" for line in lines])
-    return f"New file {path} ({len(lines)} lines):\n" + "\n".join(start)
+    added = "\n".join(f"+{line}" for line in lines)
+    return f"New file {path} ({len(lines)} lines):\n{added}"
 
 
 def _preview_edit(

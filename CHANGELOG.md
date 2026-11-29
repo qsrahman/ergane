@@ -14,6 +14,7 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ### Changed
 
+- "Show the change" prints the whole diff; before, it stopped after 120 lines.
 - `/context` shows the history's reasoning on a line of its own, since a server may not
   count it (Ollama does not count the reasoning of earlier turns).
 - A call to a tool that does not exist, or with invalid arguments, is followed by a
@@ -22,6 +23,8 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ### Fixed
 
+- "Show the change" no longer says "No change" for a write that only changes line
+  endings or the final newline.
 - The context total no longer drops too low, even below zero, after a turn with long
   reasoning, which made summarizing start late.
 - A call's line that is too wide cuts the long values first, so the path of the file
