@@ -29,7 +29,7 @@ from ergane.tools import (
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Read the command line. A flag that is not given is not in the result, so that
-    the environment and the file can supply the setting.
+    the config file, or else the default, supplies the setting.
 
     Args:
         argv: The arguments after the program name; `sys.argv[1:]` if omitted.
