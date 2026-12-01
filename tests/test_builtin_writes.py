@@ -52,6 +52,36 @@ class TestAByteOrderMark:
 
         assert (tmp_path / "a.txt").read_bytes() == self.BOM + b"title: two\n"
 
+    @pytest.mark.parametrize(
+        ("old", "new"),
+        [
+            # Not found exactly (trailing blanks), so compared line by line.
+            ("title: one\nnext", "title: two\nnext"),
+            # A model that read the file with `cat` copies the mark too.
+            ("﻿title: one  ", "﻿title: two"),
+            ("﻿title: one\nnext", "title: two\nnext"),
+            # A mark the model adds is not a second one.
+            ("title: one", "﻿title: two"),
+        ],
+    )
+    def test_an_edit_of_the_first_line_matches_and_keeps_one_mark(
+        self, old: str, new: str, tmp_path: Path
+    ):
+        (tmp_path / "a.txt").write_bytes(self.BOM + b"title: one  \nnext  \n")
+
+        result = call(edit_file, path="a.txt", old_text=old, new_text=new)
+
+        assert result == "Edited a.txt (1 replacement)"
+        data = (tmp_path / "a.txt").read_bytes()
+        assert data.startswith(self.BOM + b"title: two") and data.count(self.BOM) == 1
+
+    def test_an_edit_of_the_mark_itself_removes_it(self, tmp_path: Path):
+        (tmp_path / "a.txt").write_bytes(self.BOM + b"x\n")
+
+        call(edit_file, path="a.txt", old_text="﻿", new_text="")
+
+        assert (tmp_path / "a.txt").read_bytes() == b"x\n"
+
 
 class TestWriteFile:
     def test_a_new_file_is_created_and_the_model_is_told_in_a_line(

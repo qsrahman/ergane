@@ -12,6 +12,12 @@ move what is under Unreleased to a new heading with the version and the date, ch
 
 ## [Unreleased]
 
+### Fixed
+
+- `edit_file` finds the first line of a file that starts with a byte order mark when
+  the text differs in trailing spaces or typographic characters, as it does on the
+  other lines, and no longer writes a second mark.
+
 ## [0.4.0] - 2026-11-29
 
 ### Changed

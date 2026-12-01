@@ -11,6 +11,9 @@ not rewritten.
 A text with CRLF line endings is edited as LF and written back as CRLF; a file that mixes
 the two is written back with the one it has most of.
 
+A byte order mark at the start of a text is set aside while it is edited, and kept: the
+model reads a file without it (`read_file`), so the first line would not compare equal.
+
 Nothing here touches a file. The messages are for the model.
 """
 
@@ -24,6 +27,8 @@ class EditError(ValueError):
 _QUOTES = str.maketrans("‘’‚‛“”„‟", "''''\"\"\"\"")
 _DASHES = str.maketrans(dict.fromkeys("‐‑‒–—―−", "-"))
 _SPACES = str.maketrans(dict.fromkeys("      　", " "))
+
+_BOM = "\ufeff"
 
 _MAX_LISTED = 10  # line numbers named in an "ambiguous" error
 _HINT_LINES = 5  # lines of the file shown when nothing matches
@@ -127,6 +132,12 @@ def edit_text(
         EditError: If `old` is empty or the same as `new`, is not found, is found in
             several places and `replace_all` is not set, or the edit changes nothing.
     """
+    # Not for an edit of the mark itself, which takes it out.
+    if raw.startswith(_BOM) and old != _BOM:
+        # A model that read the file with `cat` may have copied the mark.
+        old, new = old.removeprefix(_BOM), new.removeprefix(_BOM)
+        result, count = edit_text(raw[1:], old, new, replace_all, shown)
+        return _BOM + result, count
     if old == "":
         raise EditError("old_text must not be empty; to create a file, use write_file")
     if old == new:
