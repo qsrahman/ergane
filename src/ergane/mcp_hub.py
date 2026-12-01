@@ -35,14 +35,11 @@ import os
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 from ergane.config import McpServerConfig, UnsetVariableError, fill_placeholders
-from ergane.mcp_client import McpClient, McpServerError
+from ergane.mcp_client import Listing, McpClient, McpServerError
 from ergane.tools import Tool
-
-if TYPE_CHECKING:
-    from mcp_types import Tool as ToolDefinition
 
 
 @dataclass(frozen=True)
@@ -148,7 +145,7 @@ class _Startup:
         self.taken = taken
         # Each server, or why it cannot be started, in the order of the file.
         self.entries: list[tuple[str, McpClient | str]] = []
-        self._futures: dict[str, concurrent.futures.Future[list[ToolDefinition]]] = {}
+        self._futures: dict[str, concurrent.futures.Future[Listing]] = {}
         self._pool: concurrent.futures.ThreadPoolExecutor | None = None
 
     def begin(self) -> None:
@@ -176,7 +173,7 @@ class _Startup:
             }
 
     @staticmethod
-    def _start(server: McpClient) -> list[ToolDefinition]:
+    def _start(server: McpClient) -> Listing:
         server.start()
         return server.definitions()
 
@@ -219,7 +216,8 @@ class _Startup:
                 failed_with(name, entry)
                 continue
             try:
-                tools = entry.tools(taken, self._futures[name].result())
+                listing = self._futures[name].result()
+                tools = entry.tools(taken, listing)
             except Exception as exc:  # noqa: BLE001
                 failed.append(entry)
                 failed_with(name, _failure_text(name, exc))
@@ -230,7 +228,7 @@ class _Startup:
                 name,
                 "running",
                 tools=tuple(tool.name for tool in tools),
-                hidden=entry.hidden,
+                hidden=listing.hidden,
                 log=log_of(name),
             )
         if self._pool is not None:

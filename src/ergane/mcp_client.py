@@ -53,6 +53,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, suppress
+from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
@@ -156,6 +157,15 @@ async def _http(stack: AsyncExitStack, config: RemoteMcpServer):
     )
 
 
+@dataclass(frozen=True)
+class Listing:
+    """What a server lists: the tools to offer, and how many of its tools the config's
+    `tools` setting leaves out."""
+
+    definitions: list[ToolDefinition]
+    hidden: int = 0
+
+
 class McpClient:
     """A connection to one MCP server, used from synchronous code.
 
@@ -207,7 +217,6 @@ class McpClient:
         # The requests waiting for an answer, so that Ctrl-C can cancel them.
         self._inflight: set[concurrent.futures.Future[Any]] = set()
         self._active = 0.0  # when the server last answered
-        self.hidden = 0  # tools it has that the config leaves out, after tools()
         # What the server says about using its tools, once connected.
         self.instructions: str | None = None
 
@@ -364,8 +373,9 @@ class McpClient:
         except McpServerError as exc:
             raise McpServerError(f"{exc} (restarting it after it stopped)") from None
 
-    def definitions(self) -> list[ToolDefinition]:
-        """What the server lists: all its tools, or the ones the config lists.
+    def definitions(self) -> Listing:
+        """What the server lists: all its tools, or the ones the config lists, and
+        how many that leaves out.
 
         This is the slow part of `tools()` (a round trip, or several), apart so that
         servers can do it at the same time.
@@ -376,7 +386,7 @@ class McpClient:
         """
         definitions = self._submit(list_tools, self._config.startup_timeout)
         if self._config.tools is None:
-            return definitions
+            return Listing(definitions)
         have = {d.name for d in definitions}
         unknown = [name for name in self._config.tools if name not in have]
         if unknown:
@@ -385,13 +395,12 @@ class McpClient:
                 f"(it has: {', '.join(sorted(have))})"
             )
         kept = [d for d in definitions if d.name in self._config.tools]
-        self.hidden = len(definitions) - len(kept)
-        return kept
+        return Listing(kept, hidden=len(definitions) - len(kept))
 
     def tools(
         self,
         taken: set[str] | None = None,
-        definitions: list[ToolDefinition] | None = None,
+        listing: Listing | None = None,
     ) -> list[Tool]:
         """The server's tools, as tools for the agent.
 
@@ -400,16 +409,17 @@ class McpClient:
                 must not repeat, and which they are added to. Names are
                 `server__tool`, but `a` with `b__c` and `a__b` with `c` both come
                 to `a__b__c`.
-            definitions: What `definitions()` returned, if it was called already.
+            listing: What `definitions()` returned, if it was called already.
 
         Raises:
             McpServerError: See `definitions()`.
         """
-        if definitions is None:
-            definitions = self.definitions()
+        if listing is None:
+            listing = self.definitions()
         taken = set() if taken is None else taken
         return [
-            self._make_tool(tool_name(self.name, d.name, taken), d) for d in definitions
+            self._make_tool(tool_name(self.name, d.name, taken), d)
+            for d in listing.definitions
         ]
 
     def _make_tool(self, name: str, definition: ToolDefinition) -> Tool:
