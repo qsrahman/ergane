@@ -635,21 +635,19 @@ class TestStartingInTheBackground:
         assert not hub.starting and hub.servers == {}
 
     def test_the_servers_list_their_tools_at_the_same_time(self, hubs, monkeypatch):
-        spans: list[tuple[float, float]] = []
+        # Each waits for the other two before it lists: servers that were listed one
+        # after another would never meet, and would fail. The wait is long enough for
+        # a server that is much slower to start than the others.
+        together = threading.Barrier(3, timeout=20)
         real = McpClient.definitions
 
-        def slow(self):
-            begun = time.monotonic()
-            time.sleep(0.4)
-            found = real(self)
-            spans.append((begun, time.monotonic()))
-            return found
+        def waiting(self):
+            together.wait()
+            return real(self)
 
-        monkeypatch.setattr(McpClient, "definitions", slow)
+        monkeypatch.setattr(McpClient, "definitions", waiting)
         hub = hubs({name: self.fake() for name in ("a", "b", "c")})
 
         hub.start(lambda notice: None)
 
-        # Each started before any had finished: one after another would not do that.
-        assert len(spans) == 3
-        assert max(begun for begun, _ in spans) < min(end for _, end in spans)
+        assert list(hub.servers) == ["a", "b", "c"]
