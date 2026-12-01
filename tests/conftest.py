@@ -1,6 +1,5 @@
 import itertools
 import sys
-import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -16,7 +15,7 @@ from ergane.mcp_client import McpClient
 from ergane.mcp_hub import McpHub
 from ergane.tools import Tool
 from fake_api import FakeResponsesHandler
-from helpers import FAKE, fake_config, make_config, serve_http
+from helpers import FAKE, background_server, fake_config, make_config, serve_http
 
 # The property tests: no deadline per input, since a slow machine is not a bug, and a
 # long run on request (`--hypothesis-profile=thorough`; pytest's timeout is then off).
@@ -50,15 +49,9 @@ def no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
 def fake_server() -> Iterator[ThreadingHTTPServer]:
     """Run the fake Responses API on a free local port. Received request bodies
     are collected in `server.requests`."""
-    server = ThreadingHTTPServer(("127.0.0.1", 0), FakeResponsesHandler)
-    server.requests = []  # pyright: ignore[reportAttributeAccessIssue]
-    thread = threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
-    )
-    thread.start()
-    yield server
-    server.shutdown()
-    server.server_close()
+    with background_server(FakeResponsesHandler) as server:
+        server.requests = []  # pyright: ignore[reportAttributeAccessIssue]
+        yield server
 
 
 @pytest.fixture

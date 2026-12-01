@@ -4,7 +4,6 @@ HTML endpoint (`html.duckduckgo.com/html`) with a page of results."""
 import json
 import subprocess
 import sys
-import threading
 import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,6 +13,7 @@ import pytest
 
 from ergane.builtin.search import WEB_SEARCH, make_search_tool
 from ergane.tools import MAX_OUTPUT_CHARS
+from helpers import background_server
 
 
 def result(title: str, href: str, snippet: str = "", classes: str = "result") -> str:
@@ -61,17 +61,11 @@ class Handler(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def site() -> Iterator[ThreadingHTTPServer]:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    server.seen = []  # pyright: ignore[reportAttributeAccessIssue]
-    server.reply = (200, PAGE)  # pyright: ignore[reportAttributeAccessIssue]
-    server.delay = 0  # pyright: ignore[reportAttributeAccessIssue]
-    thread = threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
-    )
-    thread.start()
-    yield server
-    server.shutdown()
-    server.server_close()
+    with background_server(Handler) as server:
+        server.seen = []  # pyright: ignore[reportAttributeAccessIssue]
+        server.reply = (200, PAGE)  # pyright: ignore[reportAttributeAccessIssue]
+        server.delay = 0  # pyright: ignore[reportAttributeAccessIssue]
+        yield server
 
 
 @pytest.fixture

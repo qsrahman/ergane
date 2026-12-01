@@ -4,7 +4,6 @@
 import gzip
 import json
 import socket
-import threading
 import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,6 +23,7 @@ long enough that the extractor takes it for the content of the page.</p>
 <p>The second paragraph adds more words to the article, so that it is clearly the
 main part of this page and not furniture around it.</p></article>
 <footer>Copyright nobody</footer></body></html>"""
+from helpers import background_server
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -155,16 +155,9 @@ class Handler(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def site() -> Iterator[ThreadingHTTPServer]:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    server.seen = []  # pyright: ignore[reportAttributeAccessIssue]
-    # A short poll interval: `shutdown` waits for one, which is 0.5 s by default.
-    thread = threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
-    )
-    thread.start()
-    yield server
-    server.shutdown()
-    server.server_close()
+    with background_server(Handler) as server:
+        server.seen = []  # pyright: ignore[reportAttributeAccessIssue]
+        yield server
 
 
 def url_of(site: ThreadingHTTPServer, path: str) -> str:

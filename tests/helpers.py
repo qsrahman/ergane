@@ -4,8 +4,10 @@ import contextlib
 import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -82,6 +84,25 @@ def fake_config(**values) -> LocalMcpServer:
 def hanging_config(**values) -> LocalMcpServer:
     """A server that never answers: `sleep` does not speak MCP."""
     return LocalMcpServer(command="sleep", args=["30"], **values)
+
+
+@contextlib.contextmanager
+def background_server(
+    handler: type[BaseHTTPRequestHandler],
+) -> Iterator[ThreadingHTTPServer]:
+    """Serve `handler` on a free local port, on a thread, until the block ends. What a
+    handler reads from `server` can be set on it before the first request."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    # A short poll interval: `shutdown` waits for one, which is 0.5 s by default.
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 @contextlib.contextmanager
